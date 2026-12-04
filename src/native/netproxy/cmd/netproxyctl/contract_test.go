@@ -441,3 +441,82 @@ func TestSavedWiFiCommandContract(t *testing.T) {
 		t.Fatalf("已保存 Wi-Fi 契约错误: %s %v", content, err)
 	}
 }
+
+func TestBackupCommandContract(t *testing.T) {
+	root := t.TempDir()
+	o := moduleapp.NewOptions(root)
+	o.Telemetry = nil
+	command := &cli{options: o}
+	if err := os.MkdirAll(o.CatalogRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(o.ModuleConfig), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(o.ModuleConfig, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "fixture-not-for-output"
+	pw := filepath.Join(root, "passwd")
+	if err := os.WriteFile(pw, []byte(secret+"\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(root, "snapshot.zip")
+	for _, tc := range []struct {
+		args   []string
+		code   string
+		status int
+	}{
+		{[]string{"config", "--password-file", pw}, "backup.config_saved", 0},
+		{[]string{"config"}, "backup.config", 0},
+		{[]string{"export", out, "--sections", "module"}, "backup.exported", 0},
+		{[]string{"export", "--sections", "module", out}, "backup.exported", 0},
+		{[]string{"preview", out}, "backup.previewed", 0},
+		{[]string{"preview", "--remote=false", out}, "backup.previewed", 0},
+		{[]string{"preview", out, "--remote=false"}, "backup.previewed", 0},
+		{[]string{"preview", "--remote", "not-a-snapshot"}, "backup.invalid", 1},
+		{[]string{"preview", "not-a-snapshot", "--remote"}, "backup.invalid", 1},
+		{[]string{"export", "--sections", "module"}, "usage.invalid", 2},
+		{[]string{"export", "--sections", "module", out, out}, "usage.invalid", 2},
+		{[]string{"export", out, "--sections", "module", out}, "usage.invalid", 2},
+		{[]string{"config", "--password-file", pw, "--password", secret}, "usage.invalid", 2},
+		{[]string{"preview", out, "--sections", "module"}, "usage.invalid", 2},
+		{[]string{"push", "--sections", "unknown"}, "usage.invalid", 2},
+		{[]string{"pull"}, "usage.invalid", 2},
+		{[]string{"bogus"}, "usage.invalid", 2},
+	} {
+		f, err := os.CreateTemp(root, "stdout-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status int
+		func() {
+			saved := os.Stdout
+			os.Stdout = f
+			defer func() { os.Stdout = saved }()
+			status = command.run(t.Context(), append([]string{"--json", "backup"}, tc.args...))
+		}()
+		f.Close()
+		raw, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r result
+		if err = json.Unmarshal(raw, &r); err != nil || r.Schema != 1 || r.Code != tc.code || status != tc.status || r.OK != (status == 0) || strings.Contains(string(raw), secret) {
+			t.Fatalf("备份命令 %s 未满足 schema、退出码或脱敏约定: %s (%d)", tc.args[0], r.Code, status)
+		}
+		if tc.code == "backup.config" && !strings.Contains(string(raw), `"has_password":true`) {
+			t.Fatal("没有返回密码摘要")
+		}
+		if tc.code == "backup.exported" && !strings.Contains(string(raw), `"sections":["module"]`) {
+			t.Fatal("未使用指定分项")
+		}
+	}
+	if defaultTimeoutFor([]string{"backup", "import"}) != 180*time.Second {
+		t.Fatal("备份命令超时不正确")
+	}
+	cfg, err := os.ReadFile(o.BackupConfig)
+	if err != nil || !strings.Contains(string(cfg), `"`+secret+`"`) {
+		t.Fatal("密码文件换行处理错误")
+	}
+}

@@ -85,6 +85,8 @@ func (c *cli) run(ctx context.Context, args []string) int {
 		handler = c.config
 	case "logs":
 		handler = c.logs
+	case "backup":
+		handler = c.backup
 	case "api":
 		handler = c.api
 	default:
@@ -93,7 +95,7 @@ func (c *cli) run(ctx context.Context, args []string) int {
 	status := c.runCommand(commandCtx, handler, args[1:]...)
 	if status != 2 && !skipActivity(args) {
 		stop := len(args) > 1 && args[0] == "service" && (args[1] == "stop" || args[1] == "toggle")
-		moduleapp.RecordActivity(commandCtx, c.options, !stop)
+		moduleapp.RecordActivity(commandCtx, c.options, !stop && args[0] != "backup")
 	}
 	return status
 }
@@ -140,6 +142,9 @@ func (c *cli) runInternal(ctx context.Context, args []string) int {
 }
 
 func defaultTimeoutFor(args []string) time.Duration {
+	if len(args) > 0 && args[0] == "backup" {
+		return 180 * time.Second
+	}
 	if isSubscriptionMutation(args) {
 		// 每个订阅已经有自己的下载超时；外层默认时限会提前取消事务，丢失已持久化状态。
 		return 0

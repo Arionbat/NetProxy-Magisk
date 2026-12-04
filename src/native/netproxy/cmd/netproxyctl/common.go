@@ -54,6 +54,7 @@ func (c *cli) help() {
   netproxyctl [--json] [--timeout <秒|时长>] app list|mode|add|remove|enable|disable
   netproxyctl [--json] [--timeout <秒|时长>] ebpf status [configured|all|local|shared] [--raw]
   netproxyctl [--json] [--timeout <秒|时长>] config list|read|check|validate|apply
+  netproxyctl [--json] [--timeout <秒|时长>] backup config|test|export|preview|import|push|list|pull|delete
   netproxyctl [--json] [--timeout <秒|时长>] logs show|clear|export
   netproxyctl [--json] [--timeout <秒|时长>] api init|start|status|access
 
@@ -67,6 +68,8 @@ func (c *cli) help() {
 资源节点引用为 <group-id>/<tag>；策略操作使用 policy groups 返回的原始标签。
 node import <文件> 会将文件中的全部节点追加到 default 本地配置组。
 默认命令超时为 30 秒，service start 默认 120 秒；订阅变更由各订阅下载超时控制。
+备份命令默认 180 秒；export/import 接受 ZIP 路径，push/pull 使用 WebDAV，分项用 --sections 逗号列表。
+backup config 推荐使用 --password-file 设置密码，preview <快照名> --remote 预览远端归档。
 所有命令均可使用 --timeout 显式覆盖。
 配置目标：singbox/config.json 为完整主配置，singbox/dns、singbox/inbounds、singbox/route 等为分区。
 模块设置：module 为完整 JSON，module/wifi 与 module/auto_start 分别编辑网络策略与开机自启。

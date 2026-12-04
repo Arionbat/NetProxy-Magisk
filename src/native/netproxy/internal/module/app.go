@@ -30,6 +30,8 @@ type Options struct {
 	ModuleDir          string
 	ManagerVersion     string
 	ManagerVersionCode string
+	BackupConfig       string
+	BackupProxyURL     string `json:"-"`
 	CatalogRoot        string
 	ModuleConfig       string
 	InboundConfig      string
@@ -58,6 +60,7 @@ func NewOptions(moduleDir string) Options {
 	layout := paths.New(moduleDir)
 	return Options{
 		ModuleDir:      layout.Root(),
+		BackupConfig:   layout.BackupConfig(),
 		CatalogRoot:    layout.Catalog(),
 		ModuleConfig:   layout.ModuleConfig(),
 		InboundConfig:  layout.InboundConfig(),

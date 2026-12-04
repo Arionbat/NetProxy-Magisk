@@ -25,6 +25,7 @@ import (
 
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/androidplatform"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/apiconfig"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/backup"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/contract"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/inbound"
 	moduleapp "github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/module"
@@ -76,6 +77,7 @@ func New(options moduleapp.Options, config apiconfig.Config) (*Server, error) {
 	s.version, s.versionCode = readModuleVersion(paths.New(options.ModuleDir).ModuleProp())
 	s.route("GET /api/v1/info", 5*time.Second, false, s.info)
 	s.registerResources()
+	s.registerBackup()
 	s.registerAndroid()
 	s.mux.HandleFunc("GET /api/v1/events", s.streamEvents)
 	s.mux.HandleFunc("GET /api/v1/diagnostics/export", s.exportDiagnostics)
@@ -264,6 +266,9 @@ func (s *Server) fail(w http.ResponseWriter, ctx context.Context, err error) {
 }
 
 func failureStatus(code string, err error) int {
+	if value, ok := errors.AsType[*backup.Error](err); ok && value.HTTPStatus != 0 {
+		return value.HTTPStatus
+	}
 	if value, ok := errors.AsType[*contract.Error](err); ok && value.HTTPStatus != 0 {
 		return value.HTTPStatus
 	}
@@ -271,19 +276,21 @@ func failureStatus(code string, err error) int {
 		return http.StatusUnprocessableEntity
 	}
 	switch code {
-	case "usage.invalid", "api.query_invalid", "policy.invalid":
+	case "backup.archive_too_large":
+		return http.StatusRequestEntityTooLarge
+	case "usage.invalid", "api.query_invalid", "policy.invalid", "backup.invalid", "backup.config_invalid", "backup.webdav_not_configured":
 		return http.StatusBadRequest
 	case "config.conflict", "subscription.conflict", "subscription.busy", "api.busy", "catalog.provider_in_use", "catalog.provider_conflict", "policy.core_changed":
 		return http.StatusConflict
-	case "android.icon.not_found", "policy.group_not_found", "policy.member_not_found":
+	case "backup.remote_not_found", "android.icon.not_found", "policy.group_not_found", "policy.member_not_found":
 		return http.StatusNotFound
 	case "command.timeout":
 		return http.StatusGatewayTimeout
 	case "command.canceled", "subscription.cancelled":
 		return http.StatusRequestTimeout
-	case "node.runtime_sync_failed", "mode.runtime_sync_failed", "subscription.runtime_sync_failed", "policy.api_failed", "policy.outcome_unknown":
+	case "backup.webdav_failed", "backup.webdav_auth_failed", "backup.webdav_redirect_rejected", "node.runtime_sync_failed", "mode.runtime_sync_failed", "subscription.runtime_sync_failed", "policy.api_failed", "policy.outcome_unknown":
 		return http.StatusBadGateway
-	case "subscription.invalid_target", "subscription.invalid_group", "subscription.read_only", "subscription.interval_too_short",
+	case "backup.archive_invalid", "backup.section_missing", "backup.validation_failed", "subscription.invalid_target", "subscription.invalid_group", "subscription.read_only", "subscription.interval_too_short",
 		"subscription.edit_invalid", "subscription.proxy_mode_invalid", "subscription.timeout_invalid", "subscription.text_invalid", "mode.invalid", "mode.unavailable",
 		"ebpf.status_invalid", "ebpf.unsupported", "network.direct_route_required", "policy.not_selectable", "policy.config_invalid", "catalog.provider_missing":
 		return http.StatusUnprocessableEntity
@@ -380,7 +387,7 @@ func (s *Server) info(context.Context, *http.Request) (contract.Result, error) {
 		"memory": map[string]uint64{"heap_alloc_bytes": memory[0].Value.Uint64(), "heap_inuse_bytes": memory[0].Value.Uint64() + memory[1].Value.Uint64(),
 			"heap_released_bytes": memory[2].Value.Uint64(), "stack_inuse_bytes": memory[3].Value.Uint64()},
 		"version_code": s.versionCode, "instance_id": s.instance, "pid": os.Getpid(), "platform": runtime.GOOS,
-		"capabilities": []string{"module", "catalog", "subscriptions", "offline_delay", "events"}}), nil
+		"capabilities": []string{"module", "catalog", "subscriptions", "offline_delay", "events", "backup"}}), nil
 }
 
 func readModuleVersion(path string) (string, string) {
