@@ -27,6 +27,9 @@
 - Native 运行日志固定为 `[timestamp] [LEVEL] [component] [event] [result] [error_code] message`，成功或无错误码时写 `-`；消息必须在落盘前统一脱敏和限长。`logs show service` 的 `entries` 是 Android 展示事实源，不得回退到旧文本猜测。`logs show core` 保持 sing-box 文本，由客户端使用独立解析逻辑。
 - 核心日志使用原生 `log.output=stderr`（省略时同样使用内核默认 stderr），Go 将 stdout/stderr 绑定同一个 `0600` 追加文件句柄并禁用颜色；不得让内核另开日志文件或使用随 CLI 退出的管道采集。核心退出后才允许在下次启动前轮转，清空必须截断当前 inode 并删除备份，不能重命名运行中的日志，否则继承句柄会继续写入不可见文件。
 - Catalog 是持久节点事实源：每组使用 `data/catalog/<group-id>/meta.json` 与 `provider.json`。`staging/` 只存事务临时文件，不得作为持久状态读取。
+- `config/backup.json` 是 WebDAV 与备份设置的独立事实源，由 `paths.Layout` 推导且权限为 `0600`；不进入备份归档、诊断包或遥测，日志统一脱敏，HTTP 仅读取 `has_password` 等摘要，不回传明文密码。
+- 备份为标准明文 `.zip`，不加密、不含客户端偏好；可选 `singbox_config`、`rules`（完整 `config/singbox/rules/`，含 `local/` 与 `remote/`）、`inbound`、`module`、`catalog`（含缓存 `provider.json`，排除 `staging/` 与 `history.jsonl`）。严格排除 `api.json`、`backup.json`、`telemetry/`、`runtime/`、`logs/`、`data/cache/` 与锁文件。
+- 恢复预览和导入遵循全局 4 MiB HTTP 请求体上限，WebDAV 由 Go 服务端直连收发不受此限。恢复前在锁内构造完整候选配置树，完成校验与 `sing-box check` 预检；未通过零改动，通过后停服原子替换，失败全量回滚，并按恢复前状态重启。
 - 模块设置唯一事实源是 `config/module.json`，顶层固定为 `auto_start/wifi`，开关使用 JSON boolean，名单使用字符串数组；不读取、迁移或兼容旧格式，缺失或损坏不得回退默认配置。
 - 策略组定义只存放在 sing-box 原生 `config.json`；实际选择由核心与原生缓存持有。
 - 原生 `/policy-groups` 接口以核心为运行态事实源，写入须校验快照的核心实例标识。选择只调用一次核心写入并回读，不保存到 `module.json`，也不在结果未知时重试；测速响应只确认请求已被接受。停止态配置默认值不能当作运行时选中。
@@ -51,7 +54,7 @@
 ## 命令入口与脚本布局
 
 - `src/module/netproxyctl` 只负责定位 `bin/netproxyctl`；公共实现位于 `src/native/netproxy/cmd/netproxyctl`。Shell 不再保留公共命令 dispatcher。
-- 命令组权威清单：`service catalog node sub mode network app ebpf config logs api`。新增命令组必须同时更新 Go CLI、Android `ModuleApiClient`、WebUI 命令表与传输判断和契约测试。
+- 命令组权威清单：`service catalog node policy sub mode network app ebpf config logs api backup`。新增命令组必须同时更新 Go CLI、Android `ModuleApiClient`、WebUI 命令表与传输判断和契约测试。
 - `scripts/` 不承载运行时业务；配置、Catalog、状态和 Service API 业务统一由 Go 实现。
 - 根目录 `service.sh` 负责模块开机桥接；运行时配置、节点切换、订阅事务和调度由 Go 负责。
 - Go Worker 负责 Android 网络变化采集、Wi-Fi 状态读取和策略评估。
@@ -366,7 +369,7 @@ Go 生命周期控制器只将 `runtime/config.json` 传给核心。该只读文
 
 安装只处理当前数据布局，不读取、转换或清理旧版配置。保留现有数据包含整个用户配置目录（包括核心持久状态）、Catalog 与日志，但 `config/singbox/rules/remote` 始终使用本次安装包的内置规则；仅保留节点与订阅包含 Catalog 与日志；全新安装使用包内默认内容。保留模式要求对应数据完整，不能因缺失而静默回退默认配置。热切换前重新复制最新数据，不复制 Catalog staging 或可重建的运行时文件。
 
-保留全数据缺少当前 `config/module.json` 或 `config/inbound/inbound.json` 时明确失败；旧格式用户只能选择仅保留节点或全新安装，不检查版本、不读取或转换旧格式。快照锁固定顺序为生命周期、inbound、module、sing-box 主配置，再按既有统计和 Catalog 锁执行；目录切换保留 `config/inbound/inbound.json.lock`、`config/module.json.lock`、主配置与 Catalog 锁 inode。
+保留全数据缺少当前 `config/module.json` 或 `config/inbound/inbound.json` 时明确失败；旧格式用户只能选择仅保留节点或全新安装，不检查版本、不读取或转换旧格式。快照锁固定顺序为生命周期、inbound、module、sing-box 主配置、存在时的 backup，再按既有统计和 Catalog 锁执行；目录切换保留 `config/inbound/inbound.json.lock`、`config/module.json.lock`、主配置、存在时的 backup 与 Catalog 锁 inode。
 
 安装快照与目录切换使用 Go 的生命周期、配置文件和 Catalog OS 锁，分组锁先于根锁；任一锁忙立即中止。Android mksh 调用外部 `flock` 时必须显式传递锁描述符（如 `9>&9`），否则会因 `Bad file descriptor` 回退。目录切换必须保留锁文件 inode，否则等待中的 Go 命令会与新命令使用两套锁。前台准备不停止服务，后台停服或切换失败尝试恢复提交前的 Worker 与服务；原先停止的服务不得自动开启。
 

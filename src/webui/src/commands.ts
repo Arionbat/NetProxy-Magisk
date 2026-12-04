@@ -167,6 +167,23 @@ configured_backend 是保存的入站；active_backend 仅在 ready 且 PID/API 
   切换强杀或清理未确认时中止并保留 journal，需要设备重启后再恢复。
 `,
   },
+  backup: {
+    overview: 'backup <命令>   配置备份与恢复',
+    actions: ['config', 'test', 'export', 'import', 'preview', 'push', 'list', 'pull', 'delete'],
+    help: `backup - 配置备份与恢复
+
+  backup config [--url <地址>] [--dir <目录>] [--user <用户>] [--password-file <文件>] [--clear-password] [--proxy-mode auto|always|never] [--max-snapshots <数量>]
+  backup test
+  backup export <输出.zip> [--sections <列表>]
+  backup preview <归档.zip|快照文件名> [--remote]
+  backup import <归档.zip> [--sections <列表>]
+  backup push [--sections <列表>]
+  backup list
+  backup pull <快照文件名> [--sections <列表>]
+  backup delete <快照文件名>
+  可选分项：singbox_config、rules、inbound、module、catalog。
+`,
+  },
   logs: {
     overview: 'logs <命令>     日志管理',
     actions: ['show', 'clear', 'export'],
@@ -192,6 +209,13 @@ const CONFIG_TARGETS = [
 ]
 
 export const VALUE_COMPLETIONS: Record<string, string[]> = {
+  'backup config': ['--url', '--dir', '--user', '--password-file', '--clear-password', '--proxy-mode', '--max-snapshots'],
+  'backup config --proxy-mode': ['auto', 'always', 'never'],
+  'backup export': ['--sections'],
+  'backup import': ['--sections'],
+  'backup preview': ['--remote'],
+  'backup push': ['--sections'],
+  'backup pull': ['--sections'],
   'app mode': ['blacklist', 'whitelist'],
   'ebpf status': ['configured', 'all', 'local', 'shared', '--raw'],
   'logs show': ['service', 'core'],

@@ -560,12 +560,16 @@ test_linux_locks() (
     exit 0
   }
   reset_modules
+  printf '%s\n' '{"webdav":{}}' > "$LIVE/config/backup.json"
+  : > "$LIVE/config/backup.json.lock"
+  chmod 600 "$LIVE/config/backup.json" "$LIVE/config/backup.json.lock"
+  backup_inode="$(stat -c '%i' "$LIVE/config/backup.json.lock")"
   with_user_data_locks copy_user_data_locked
   catalog_lock="$(find "$LIVE/data" -name '.catalog.netproxy-*.lock')"
   inode="$(stat -c '%i' "$catalog_lock")"
   config_inode="$(stat -c '%i' "$LIVE/config/module.json.lock")"
   inbound_inode="$(stat -c '%i' "$LIVE/config/inbound/inbound.json.lock")"
-  for busy in "$catalog_lock" "$LIVE/config/module.json.lock" "$LIVE/config/inbound/inbound.json.lock" "$WORKDIR/state/service.lock.flock"; do
+  for busy in "$LIVE/config/backup.json.lock" "$catalog_lock" "$LIVE/config/module.json.lock" "$LIVE/config/inbound/inbound.json.lock" "$WORKDIR/state/service.lock.flock"; do
     (
       exec 3>"$busy"
       flock -n 3 3>&3
@@ -581,6 +585,10 @@ test_linux_locks() (
   )
   with_user_data_locks commit_hot_update
   [ "$(stat -c '%i' "$LIVE/data/${catalog_lock##*/}")" = "$inode" ]
+  [ "$(stat -c '%i' "$LIVE/config/backup.json.lock")" = "$backup_inode" ]
+  [ "$(stat -c '%a' "$LIVE/config/backup.json.lock")" = 600 ]
+  [ "$(stat -c '%a' "$LIVE/config/backup.json")" = 600 ]
+  grep -Fq '{"webdav":{}}' "$LIVE/config/backup.json"
   [ "$(stat -c '%i' "$LIVE/config/module.json.lock")" = "$config_inode" ]
   [ "$(stat -c '%i' "$LIVE/config/inbound/inbound.json.lock")" = "$inbound_inode" ]
   [ -f "$LIVE/data/${group_lock##*/}" ]

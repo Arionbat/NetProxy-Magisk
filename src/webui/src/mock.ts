@@ -145,6 +145,13 @@ function execute(args: string[]): CtlResult<unknown> {
   const command = clean[0]
   const action = clean[1]
 
+  if (command === 'backup') {
+    if (action === 'config') return response('backup.config', '备份设置（预览）', { webdav: { url: '', directory: '', username: '', has_password: false, plaintext_http: false, configured: false, proxy_mode: 'auto', max_snapshots: 0 } })
+    if (action === 'list') return response('backup.list', '备份列表（预览）', { snapshots: [] })
+    if (COMMANDS.backup.actions.some(value => value === action)) return response(`backup.${action}`, '备份操作（预览）', {})
+    return failure('usage.invalid', '未知备份操作')
+  }
+
   if (command === 'api') {
     if (action === 'access') return failure('api.preview_unavailable', '开发预览不提供真实连接凭据')
     if (action === 'init') return response('api.initialized', '管理接口凭据已初始化', { listen: '127.0.0.1:9091' })

@@ -394,6 +394,11 @@ with_user_data_locks() (
   flock -n 7 7>&7 || exit 1
   exec 6>"$LIVE_DIR/config/singbox/config.json.lock"
   flock -n 6 6>&6 || exit 1
+  # 父 Shell 保持备份锁；分组锁在子 Shell 中复用描述符 4。
+  if [ -f "$LIVE_DIR/config/backup.json.lock" ]; then
+    exec 4>"$LIVE_DIR/config/backup.json.lock"
+    flock -n 4 4>&4 || exit 1
+  fi
   exec 3>/dev/netproxy/telemetry.lock.flock
   flock -n 3 3>&3 || exit 1
   local digest file
@@ -448,6 +453,9 @@ commit_hot_update() {
     for entry in config/inbound/inbound.json.lock config/module.json.lock config/singbox/config.json.lock; do
       ln -f "$LIVE_DIR/$entry" "$MODPATH/$entry" || return 1
     done
+    if [ -f "$LIVE_DIR/config/backup.json.lock" ]; then
+      ln -f "$LIVE_DIR/config/backup.json.lock" "$MODPATH/config/backup.json.lock" || return 1
+    fi
     for entry in "$LIVE_DIR/data"/.catalog.netproxy-*.lock; do
       ln -f "$entry" "$MODPATH/data/${entry##*/}" || return 1
     done

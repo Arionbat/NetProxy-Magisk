@@ -12,6 +12,17 @@ import { formatCtlOutput } from '../src/format.ts'
 import { mockCtl } from '../src/mock.ts'
 import { COMMANDS } from '../src/commands.ts'
 
+test('备份命令补全、帮助与开发预览', () => {
+  const actions = ['config', 'test', 'export', 'import', 'preview', 'push', 'list', 'pull', 'delete']
+  assert.deepEqual(new Set(complete('backup ').candidates), new Set(actions))
+  for (const item of ['singbox_config', 'rules', 'inbound', 'module', 'catalog', 'backup config', 'backup preview', 'backup import', 'backup pull']) assert.ok(COMMANDS.backup.help.includes(item))
+  for (const action of ['config', 'list']) assert.equal(decodeCtlResult(mockCtl(['backup', action])).schema, 1)
+  const { webdav } = decodeCtlResult(mockCtl(['backup', 'config'])).data
+  assert.deepEqual(webdav, { url: '', directory: '', username: '', has_password: false, plaintext_http: false, configured: false, proxy_mode: 'auto', max_snapshots: 0 })
+  assert.equal(Object.hasOwn(webdav, 'password'), false)
+  assert.equal(decodeCtlResult(mockCtl(['backup', 'unknown'])).code, 'usage.invalid')
+})
+
 test('HTTP API 帮助、补全与预览不伪造可用服务或真实凭据', () => {
   assert.deepEqual(complete('api st').candidates, ['start', 'status'])
   assert.match(COMMANDS.api.help, /127\.0\.0\.1:9091/)
