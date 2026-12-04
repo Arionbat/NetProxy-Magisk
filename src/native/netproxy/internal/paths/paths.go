@@ -57,6 +57,9 @@ func (l Layout) Catalog() string { return filepath.Join(l.Data(), "catalog") }
 // ModuleConfig 返回模块配置文件路径。
 func (l Layout) ModuleConfig() string { return filepath.Join(l.Config(), "module.json") }
 
+// BackupConfig 返回独立存储备份与 WebDAV 设置的配置文件路径。
+func (l Layout) BackupConfig() string { return filepath.Join(l.Config(), "backup.json") }
+
 func (l Layout) APIConfig() string { return filepath.Join(l.Config(), "api.json") }
 
 func (l Layout) APITempDir() string { return filepath.Join(l.DevRoot(), "http") }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/backup"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/inbound"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/module"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/service"
@@ -51,6 +52,8 @@ func Failure(ctx context.Context, err error) (Result, int) {
 		code, message, data, status = value.Code, value.Message, value.Data, value.Status
 	} else if value, ok := errors.AsType[*inbound.ValidationError](err); ok && len(value.Diagnostics) > 0 {
 		code, data, status = value.Diagnostics[0].Code, map[string]any{"diagnostics": value.Diagnostics}, 1
+	} else if value, ok := errors.AsType[*backup.Error](err); ok {
+		code, message, data, status = value.Code, value.Message, value.Data, 1
 	} else if value, ok := errors.AsType[*subscription.Error](err); ok {
 		code, message, data, status = value.Code, value.Message, value.Data, 1
 	} else if value, ok := errors.AsType[*service.Error](err); ok {
