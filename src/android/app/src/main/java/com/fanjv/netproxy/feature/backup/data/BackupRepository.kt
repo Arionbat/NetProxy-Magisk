@@ -26,6 +26,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 
 internal class BackupRepository(
     private val client: ModuleApiClient,
@@ -47,7 +48,7 @@ internal class BackupRepository(
 
     suspend fun exportToTempFile(sections: Collection<BackupSection>): File {
         val normalized = sectionNames(sections)
-        var target: File? = null
+        val target = AtomicReference<File?>(null)
         try {
             return withContext(Dispatchers.IO) {
                 if (!exportsDir.isDirectory && !exportsDir.mkdirs() && !exportsDir.isDirectory) {
@@ -61,14 +62,19 @@ internal class BackupRepository(
                 }
 
                 val file = File.createTempFile(EXPORT_PREFIX, ".zip", exportsDir)
-                target = file
-                client.download("/backup/export", sectionsQuery(normalized), file, expectedContentType = ZIP_MEDIA_TYPE)
-                if (!file.isFile || file.length() == 0L) throw IOException("备份导出文件为空")
-                file
+                target.set(file)
+                try {
+                    client.download("/backup/export", sectionsQuery(normalized), file, expectedContentType = ZIP_MEDIA_TYPE)
+                    if (!file.isFile || file.length() == 0L) throw IOException("备份导出文件为空")
+                    file
+                } catch (error: Throwable) {
+                    target.getAndSet(null)?.delete()
+                    throw error
+                }
             }
         } catch (error: Throwable) {
             // IO 段返回时仍可能被取消，临时文件尚未交付给调用方。
-            withContext(NonCancellable + Dispatchers.IO) { target?.delete() }
+            withContext(NonCancellable + Dispatchers.IO) { target.getAndSet(null)?.delete() }
             throw error
         }
     }

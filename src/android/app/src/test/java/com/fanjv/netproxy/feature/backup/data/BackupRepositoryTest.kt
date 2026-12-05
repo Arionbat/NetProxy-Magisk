@@ -143,21 +143,37 @@ class BackupRepositoryTest {
         val directory = temporary.newFolder()
         val failure = IOException("测试下载失败")
         val empty = repo(downloadTransport {}, directory)
-        assertTrue(runCatching { empty.exportToTempFile(sections) }.exceptionOrNull() is IOException)
-        assertEquals(emptyList<File>(), directory.listFiles().orEmpty().toList())
+        assertTrue(
+            "导出空文件应抛出 IOException",
+            runCatching { empty.exportToTempFile(sections) }.exceptionOrNull() is IOException,
+        )
+        assertEquals("导出空文件后不应残留临时文件", emptyList<File>(), directory.listFiles().orEmpty().toList())
+
         val broken = repo(downloadTransport { it.writeBytes(zip); throw failure }, directory)
-        assertSame(failure, runCatching { broken.exportToTempFile(sections) }.exceptionOrNull())
-        assertEquals(emptyList<File>(), directory.listFiles().orEmpty().toList())
-        val started = CompletableDeferred<File>()
-        val cancelled = repo(downloadTransport { it.writeBytes(zip); started.complete(it); awaitCancellation() }, directory)
-        withTimeout(5_000) {
-            val download = launch { cancelled.exportToTempFile(sections) }
-            val target = started.await()
-            assertTrue(target.isFile)
-            download.cancelAndJoin()
-            assertFalse(target.exists())
+        val brokenError = runCatching { broken.exportToTempFile(sections) }.exceptionOrNull()
+        assertTrue(
+            "下载失败应抛出对应的 IOException（含协程栈恢复克隆实例），实际为：${brokenError?.javaClass?.name}:${brokenError?.message}",
+            brokenError is IOException &&
+                (brokenError === failure || brokenError.cause === failure || brokenError.message == failure.message),
+        )
+        assertEquals("下载失败后不应残留临时文件", emptyList<File>(), directory.listFiles().orEmpty().toList())
+
+        repeat(5) { attempt ->
+            val started = CompletableDeferred<File>()
+            val cancelled = repo(downloadTransport { it.writeBytes(zip); started.complete(it); awaitCancellation() }, directory)
+            withTimeout(5_000) {
+                val download = launch { cancelled.exportToTempFile(sections) }
+                val target = started.await()
+                assertTrue("尝试 $attempt：取消前应已创建临时文件", target.isFile)
+                download.cancelAndJoin()
+                assertFalse("尝试 $attempt：取消后应删除临时文件", target.exists())
+            }
+            assertEquals(
+                "尝试 $attempt：取消后导出目录不应残留文件",
+                emptyList<File>(),
+                directory.listFiles().orEmpty().toList(),
+            )
         }
-        assertEquals(emptyList<File>(), directory.listFiles().orEmpty().toList())
     }
 
     @Test fun uploadLimitAcceptsExactlyFourMiBAndInvalidInputsNeverReachApi() = runBlocking {
