@@ -36,8 +36,10 @@
     <string name="backup_password_saved">Senha salva</string>
     <string name="backup_password_not_saved">Nenhuma senha salva</string>
     <string name="backup_push_remote">Fazer backup via WebDAV agora</string>
+    <string name="backup_selected_scope_summary">Seções selecionadas: %1$d/%2$d</string>
     <string name="backup_test_saved">Testar conexão salva</string>
     <string name="backup_snapshots_empty">Ainda não há snapshots no WebDAV.</string>
+    <string name="backup_snapshots_hint">Toque em um snapshot para visualizar e restaurar.</string>
     <string name="backup_snapshot_metadata">%1$s · %2$s</string>
     <string name="backup_export_local">Exportar backup local</string>
     <string name="backup_export_local_summary">Salve os dados selecionados do módulo em um arquivo ZIP</string>

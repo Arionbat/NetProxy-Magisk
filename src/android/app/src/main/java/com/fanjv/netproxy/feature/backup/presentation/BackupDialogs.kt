@@ -2,12 +2,12 @@ package com.fanjv.netproxy.feature.backup.presentation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -21,13 +21,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.fanjv.netproxy.R
+import com.fanjv.netproxy.core.ui.component.AppBarButton
+import com.fanjv.netproxy.core.ui.component.AppBottomSheet
 import com.fanjv.netproxy.core.ui.component.AppDialog
 import com.fanjv.netproxy.core.ui.component.AppDialogButton
 import com.fanjv.netproxy.core.ui.component.AppDropdown
@@ -38,10 +40,15 @@ import com.fanjv.netproxy.core.ui.formatBytes
 import com.fanjv.netproxy.feature.backup.model.RemoteSnapshot
 import com.fanjv.netproxy.feature.backup.model.WebDavDraft
 import com.fanjv.netproxy.feature.backup.model.WebDavProxyMode
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -69,16 +76,24 @@ internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: 
         }
     }
 
-    AppDialog(
+    AppBottomSheet(
         show = show,
         title = stringResource(R.string.backup_webdav_settings),
         onDismissRequest = dismiss,
-        insideMargin = DpSize(0.dp, 24.dp),
+        allowDismiss = !busy,
+        startAction = {
+            AppBarButton(onClick = dismiss, enabled = !busy) {
+                Icon(MiuixIcons.Symbol.Close1.toImageVector(), stringResource(R.string.common_cancel))
+            }
+        },
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-            val horizontalPadding = if (maxWidth < 340.dp) 14.dp else 20.dp
+        val sheetFocus = LocalFocusManager.current
+        Column(
+            modifier = Modifier.fillMaxWidth().imePadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 WebDavField(draft.url, viewModel::setUrl, stringResource(R.string.backup_webdav_url), !busy, KeyboardType.Uri)
@@ -99,6 +114,7 @@ internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: 
                         title = stringResource(R.string.backup_password_clear),
                         checked = draft.clearPassword,
                         enabled = !busy,
+                        checkboxLocation = CheckboxLocation.End,
                         insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
                         onCheckedChange = viewModel::setClearPassword,
                     )
@@ -121,24 +137,34 @@ internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: 
                     stringResource(R.string.backup_webdav_max_snapshots), !busy, KeyboardType.Number,
                 )
                 BackupSupportingText(stringResource(R.string.backup_webdav_max_snapshots_summary))
-                inlineNotice?.let { (message, isError) -> BackupInlineNotice(message, isError) }
-                BackupDialogProgress(busy)
+            }
+            inlineNotice?.let { (message, isError) ->
+                Box(Modifier.fillMaxWidth().heightIn(max = 96.dp).verticalScroll(rememberScrollState())) {
+                    BackupInlineNotice(message, isError)
+                }
+            }
+            BackupDialogProgress(busy)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 AppDialogButton(
                     text = stringResource(R.string.backup_webdav_test),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                     enabled = !busy && draft.url.isNotBlank(),
                     onClick = {
+                        sheetFocus.clearFocus()
                         inlineNotice = null
                         viewModel.testWebDavConnection()
                     },
                 )
-                BackupDialogButtons(
-                    cancelEnabled = !busy,
-                    onCancel = dismiss,
-                    confirmLabel = stringResource(R.string.save_text),
-                    confirmEnabled = !busy,
-                    confirmRole = DialogActionRole.Primary,
-                    onConfirm = {
+                AppDialogButton(
+                    text = stringResource(R.string.save_text),
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    role = DialogActionRole.Primary,
+                    onClick = {
+                        sheetFocus.clearFocus()
                         inlineNotice = null
                         viewModel.saveWebDavConfig()
                     },
@@ -224,6 +250,7 @@ internal fun RestorePreviewDialog(
                             title = backupSectionTitle(section),
                             checked = section in restore.selectedSections,
                             enabled = !restoring,
+                            checkboxLocation = CheckboxLocation.End,
                             insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
                             onCheckedChange = { viewModel.toggleRestoreSection(section) },
                         )

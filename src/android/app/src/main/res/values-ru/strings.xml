@@ -36,8 +36,10 @@
     <string name="backup_password_saved">Пароль сохранён</string>
     <string name="backup_password_not_saved">Пароль не сохранён</string>
     <string name="backup_push_remote">Создать копию на WebDAV</string>
+    <string name="backup_selected_scope_summary">Выбрано разделов: %1$d/%2$d</string>
     <string name="backup_test_saved">Проверить сохранённое подключение</string>
     <string name="backup_snapshots_empty">На WebDAV пока нет резервных копий.</string>
+    <string name="backup_snapshots_hint">Нажмите на снимок для предпросмотра и восстановления.</string>
     <string name="backup_snapshot_metadata">%1$s · %2$s</string>
     <string name="backup_export_local">Экспортировать резервную копию</string>
     <string name="backup_export_local_summary">Сохранить выбранные данные модуля в ZIP-архив</string>

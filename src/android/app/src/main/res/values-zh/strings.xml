@@ -36,8 +36,10 @@
     <string name="backup_password_saved">已保存密码</string>
     <string name="backup_password_not_saved">未保存密码</string>
     <string name="backup_push_remote">立即备份到 WebDAV</string>
+    <string name="backup_selected_scope_summary">当前已选 %1$d/%2$d 个分项</string>
     <string name="backup_test_saved">测试已保存的连接</string>
     <string name="backup_snapshots_empty">WebDAV 暂无快照。</string>
+    <string name="backup_snapshots_hint">点击快照可预览并恢复。</string>
     <string name="backup_snapshot_metadata">%1$s · %2$s</string>
     <string name="backup_export_local">导出本地备份</string>
     <string name="backup_export_local_summary">将所选模块数据保存为 ZIP 文件</string>

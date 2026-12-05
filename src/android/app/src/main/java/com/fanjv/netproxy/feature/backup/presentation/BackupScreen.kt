@@ -72,9 +72,11 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -146,6 +148,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
+                        .scrollEndHaptic()
                         .appBarOverscroll(scrollBehavior)
                         .nestedScroll(scrollBehavior.nestedScrollConnection)
                         .padding(horizontal = 12.dp),
@@ -156,24 +159,6 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                         item("backup_config_error") {
                             WarningCard(error, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         }
-                    }
-                    groupedCardSection(
-                        keyPrefix = "backup_scope",
-                        title = { stringResource(R.string.backup_section_scope) },
-                        items = BackupSection.allOrdered.map { section ->
-                            CardItem(section.wireName) {
-                                CheckboxPreference(
-                                    title = backupSectionTitle(section),
-                                    summary = backupSectionSummary(section),
-                                    checked = section in state.selectedSections,
-                                    enabled = enabled,
-                                    onCheckedChange = { viewModel.toggleSection(section) },
-                                )
-                            }
-                        },
-                    )
-                    item("backup_scope_note") {
-                        BackupSupportingText(stringResource(R.string.backup_scope_excluded_note), Modifier.padding(14.dp, 8.dp))
                     }
                     backupWebDavSection(state, enabled, viewModel, onConfigure = {
                         viewModel.updateDraft { WebDavDraft.fromConfig(state.config) }
@@ -211,8 +196,29 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                                 )
                             },
                         ),
-                        outerBottomPadding = 12.dp,
                     )
+                    groupedCardSection(
+                        keyPrefix = "backup_scope",
+                        title = { stringResource(R.string.backup_section_scope) },
+                        items = BackupSection.allOrdered.map { section ->
+                            CardItem(section.wireName) {
+                                CheckboxPreference(
+                                    title = backupSectionTitle(section),
+                                    summary = backupSectionSummary(section),
+                                    checked = section in state.selectedSections,
+                                    enabled = enabled,
+                                    checkboxLocation = CheckboxLocation.End,
+                                    onCheckedChange = { viewModel.toggleSection(section) },
+                                )
+                            }
+                        },
+                    )
+                    item("backup_scope_note") {
+                        BackupSupportingText(
+                            stringResource(R.string.backup_scope_excluded_note),
+                            Modifier.padding(start = 14.dp, top = 8.dp, end = 14.dp, bottom = 12.dp),
+                        )
+                    }
                 }
             }
         }
@@ -269,7 +275,11 @@ private fun LazyListScope.backupWebDavSection(
             })
             add(CardItem("push") {
                 BackupAction(
-                    stringResource(R.string.backup_push_remote), enabled = enabled && state.config.configured,
+                    title = stringResource(R.string.backup_push_remote),
+                    summary = stringResource(
+                        R.string.backup_selected_scope_summary, state.selectedSections.size, BackupSection.allOrdered.size,
+                    ),
+                    enabled = enabled && state.config.configured,
                     inProgress = state.activeOperation == BackupOperation.PUSHING_REMOTE,
                     onClick = viewModel::pushRemote,
                 )
@@ -336,6 +346,12 @@ private fun LazyListScope.backupWebDavSection(
                 }
             },
         )
+        item("backup_snapshots_hint") {
+            BackupSupportingText(
+                stringResource(R.string.backup_snapshots_hint),
+                Modifier.padding(start = 14.dp, top = 8.dp, end = 14.dp),
+            )
+        }
     }
 }
 
