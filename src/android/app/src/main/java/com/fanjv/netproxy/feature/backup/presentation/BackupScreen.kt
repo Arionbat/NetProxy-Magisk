@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,15 +94,17 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
     val backdrop = rememberBlurBackdrop()
     val barColor = if (backdrop == null) MiuixTheme.colorScheme.surface else Color.Transparent
     var showWebDavDialog by rememberSaveable { mutableStateOf(false) }
-    val enabled = !state.isBusy
-    val refreshing = !enabled || state.loadingConfig || state.loadingSnapshots
+    var webDavSession by rememberSaveable { mutableIntStateOf(0) }
+    val interactive = !state.isBusy
+    val enabled = interactive || showWebDavDialog || state.activeOperation == BackupOperation.TESTING_WEBDAV
+    val refreshing = state.loadingConfig || state.loadingSnapshots
     val pickerError = stringResource(R.string.backup_picker_failed)
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) viewModel.exportLocal { fileStore.copyTempFileToUri(it, uri) }
+        if (uri != null && !state.isBusy) viewModel.exportLocal { fileStore.copyTempFileToUri(it, uri) }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.previewLocalArchive { fileStore.readArchive(uri) }
+        if (uri != null && !state.isBusy) viewModel.previewLocalArchive { fileStore.readArchive(uri) }
     }
 
     LaunchedEffect(Unit) { viewModel.loadInitial() }
@@ -121,7 +124,10 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                     scrollBehavior = scrollBehavior,
                     navigationIcon = { BackIconButton(onClick = onBack) },
                     actions = {
-                        AppBarButton(onClick = viewModel::refreshAll, enabled = !refreshing) {
+                        AppBarButton(
+                            onClick = { if (!state.isBusy) viewModel.refreshAll() },
+                            enabled = !refreshing && !state.isBusy,
+                        ) {
                             if (refreshing) InfiniteProgressIndicator(Modifier.size(20.dp))
                             else Icon(MiuixIcons.Symbol.Refresh.toImageVector(), stringResource(R.string.backup_refresh))
                         }
@@ -142,7 +148,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     ) {
                         ContentStatus(PaddingValues(0.dp), message, modifier = Modifier.height(IntrinsicSize.Min))
-                        BackupRetryButton(enabled, viewModel::refreshAll)
+                        BackupRetryButton(enabled) { if (!state.isBusy) viewModel.refreshAll() }
                     }
                 }
             } else {
@@ -160,7 +166,9 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                             WarningCard(error, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         }
                     }
-                    backupWebDavSection(state, enabled, viewModel, onConfigure = {
+                    backupWebDavSection(state, enabled, showWebDavDialog, viewModel, onConfigure = configure@{
+                        if (state.isBusy) return@configure
+                        webDavSession += 1
                         viewModel.updateDraft { WebDavDraft.fromConfig(state.config) }
                         showWebDavDialog = true
                     })
@@ -174,7 +182,8 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                                     summary = stringResource(R.string.backup_export_local_summary),
                                     enabled = enabled,
                                     inProgress = state.activeOperation == BackupOperation.EXPORTING_LOCAL,
-                                    onClick = {
+                                    onClick = export@{
+                                        if (state.isBusy) return@export
                                         if (state.selectedSections.isEmpty()) viewModel.exportLocal {}
                                         else runCatching {
                                             exportLauncher.launch(BackupFileStore.suggestedExportFilename())
@@ -188,7 +197,8 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                                     summary = stringResource(R.string.backup_import_local_summary),
                                     enabled = enabled,
                                     inProgress = state.activeOperation == BackupOperation.PREVIEWING,
-                                    onClick = {
+                                    onClick = openArchive@{
+                                        if (state.isBusy) return@openArchive
                                         runCatching {
                                             importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                                         }.onFailure { scope.launch { snackbarHostState.showSnackbar(pickerError, withDismissAction = true) } }
@@ -208,7 +218,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                                     checked = section in state.selectedSections,
                                     enabled = enabled,
                                     checkboxLocation = CheckboxLocation.End,
-                                    onCheckedChange = { viewModel.toggleSection(section) },
+                                    onCheckedChange = { if (!state.isBusy) viewModel.toggleSection(section) },
                                 )
                             }
                         },
@@ -224,7 +234,9 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
         }
     }
 
-    WebDavConfigDialog(show = showWebDavDialog, state = state, viewModel = viewModel) { showWebDavDialog = false }
+    WebDavConfigDialog(show = showWebDavDialog, sessionKey = webDavSession, state = state, viewModel = viewModel) {
+        showWebDavDialog = false
+    }
 
     // 业务状态清空后仍需保留弹窗内容，直到退场动画结束。
     var retainedRestore by remember { mutableStateOf<RestorePreviewState?>(null) }
@@ -250,6 +262,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
 private fun LazyListScope.backupWebDavSection(
     state: BackupUiState,
     enabled: Boolean,
+    showWebDavDialog: Boolean,
     viewModel: BackupViewModel,
     onConfigure: () -> Unit,
 ) {
@@ -281,16 +294,15 @@ private fun LazyListScope.backupWebDavSection(
                     ),
                     enabled = enabled && state.config.configured,
                     inProgress = state.activeOperation == BackupOperation.PUSHING_REMOTE,
-                    onClick = viewModel::pushRemote,
+                    onClick = { if (!state.isBusy) viewModel.pushRemote() },
                 )
             })
             if (state.config.configured) add(CardItem("test") {
                 BackupAction(
                     stringResource(R.string.backup_test_saved), enabled = enabled,
-                    inProgress = state.activeOperation == BackupOperation.TESTING_WEBDAV,
+                    inProgress = !showWebDavDialog && state.activeOperation == BackupOperation.TESTING_WEBDAV,
                     onClick = {
-                        viewModel.updateDraft { WebDavDraft.fromConfig(state.config) }
-                        viewModel.testWebDavConnection()
+                        if (!state.isBusy) viewModel.testWebDavConnection(WebDavDraft.fromConfig(state.config))
                     },
                 )
             })
@@ -309,7 +321,9 @@ private fun LazyListScope.backupWebDavSection(
                     when {
                         error != null -> {
                             BackupInlineNotice(error, isError = true)
-                            BackupRetryButton(enabled && !state.loadingSnapshots, viewModel::refreshSnapshots)
+                            BackupRetryButton(enabled && !state.loadingSnapshots) {
+                                if (!state.isBusy) viewModel.refreshSnapshots()
+                            }
                         }
                         state.loadingSnapshots || !state.snapshotsLoaded -> InfiniteProgressIndicator(Modifier.size(20.dp))
                         else -> BackupSupportingText(stringResource(R.string.backup_snapshots_empty))
@@ -332,9 +346,12 @@ private fun LazyListScope.backupWebDavSection(
                             R.string.backup_snapshot_metadata, backupDate(timestamp), size,
                         ),
                         enabled = enabled,
-                        onClick = { viewModel.previewRemote(snapshot) },
+                        onClick = { if (!state.isBusy) viewModel.previewRemote(snapshot) },
                         endActions = {
-                            IconButton(onClick = { viewModel.requestDeleteSnapshot(snapshot) }, enabled = enabled) {
+                            IconButton(
+                                onClick = { if (!state.isBusy) viewModel.requestDeleteSnapshot(snapshot) },
+                                enabled = enabled,
+                            ) {
                                 Icon(
                                     MiuixIcons.Symbol.Delete.toImageVector(),
                                     contentDescription = stringResource(R.string.common_delete),

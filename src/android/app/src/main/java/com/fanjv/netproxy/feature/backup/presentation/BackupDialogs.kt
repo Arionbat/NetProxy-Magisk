@@ -7,25 +7,29 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.fanjv.netproxy.R
 import com.fanjv.netproxy.core.ui.component.AppBarButton
@@ -37,6 +41,7 @@ import com.fanjv.netproxy.core.ui.component.DialogActionRole
 import com.fanjv.netproxy.core.ui.component.WarningCard
 import com.fanjv.netproxy.core.ui.component.dialogTextFieldColors
 import com.fanjv.netproxy.core.ui.formatBytes
+import com.fanjv.netproxy.feature.backup.model.PublicWebDavConfig
 import com.fanjv.netproxy.feature.backup.model.RemoteSnapshot
 import com.fanjv.netproxy.feature.backup.model.WebDavDraft
 import com.fanjv.netproxy.feature.backup.model.WebDavProxyMode
@@ -51,27 +56,78 @@ import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+private val PasswordOutputTransformation = OutputTransformation {
+    for (index in 0 until length) replace(index, index + 1, "\u2022")
+}
+
 @Composable
-internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: BackupViewModel, onClose: () -> Unit) {
+internal fun WebDavConfigDialog(
+    show: Boolean,
+    sessionKey: Int,
+    state: BackupUiState,
+    viewModel: BackupViewModel,
+    onClose: () -> Unit,
+) {
+    val config: PublicWebDavConfig = state.config
+    val urlState = rememberTextFieldState()
+    val directoryState = rememberTextFieldState()
+    val usernameState = rememberTextFieldState()
+    val maxSnapshotsState = rememberTextFieldState()
+    val passwordState = remember { TextFieldState() }
+    var clearPassword by rememberSaveable { mutableStateOf(false) }
+    var proxyMode by rememberSaveable { mutableStateOf(WebDavProxyMode.AUTO) }
+    var initializedSession by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(sessionKey) {
+        if (sessionKey <= 0 || sessionKey == initializedSession) return@LaunchedEffect
+        val initial = WebDavDraft.fromConfig(config)
+        urlState.setTextAndPlaceCursorAtEnd(initial.url)
+        directoryState.setTextAndPlaceCursorAtEnd(initial.directory)
+        usernameState.setTextAndPlaceCursorAtEnd(initial.username)
+        passwordState.setTextAndPlaceCursorAtEnd("")
+        clearPassword = false
+        proxyMode = initial.proxyMode
+        maxSnapshotsState.setTextAndPlaceCursorAtEnd(initial.maxSnapshotsText)
+        initializedSession = sessionKey
+    }
+    val urlText = urlState.text.toString()
+    val isPlaintextHttp = urlText.trim().startsWith("http://", ignoreCase = true)
+    fun buildDraft(): WebDavDraft = WebDavDraft(
+        url = urlState.text.toString(),
+        directory = directoryState.text.toString(),
+        username = usernameState.text.toString(),
+        passwordInput = passwordState.text.toString(),
+        clearPassword = clearPassword,
+        proxyMode = proxyMode,
+        maxSnapshotsText = maxSnapshotsState.text.toString(),
+    )
+
+    val saving = state.activeOperation == BackupOperation.SAVING_CONFIG
+    val testing = state.activeOperation == BackupOperation.TESTING_WEBDAV
     val busy = state.isBusy
-    val draft = state.draft
-    val openedNoticeId = remember(show) { state.noticeId }
-    var inlineNotice by remember(show) { mutableStateOf<Pair<String, Boolean>?>(null) }
-    val resolved = resolveBackupNotice(state.notice)
-    LaunchedEffect(show, state.noticeId) {
+    val openedNoticeId = remember(sessionKey) { state.noticeId }
+    var inlineNotice by remember(sessionKey) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val hasFreshNotice = show && state.noticeId > openedNoticeId && state.notice != null
+    val freshNotice = if (hasFreshNotice) resolveBackupNotice(state.notice) else null
+    val displayedNotice = if (hasFreshNotice && state.notice != BackupNotice.ConfigSaved) freshNotice else inlineNotice
+    LaunchedEffect(show, sessionKey, state.noticeId) {
         if (!show || state.noticeId <= openedNoticeId) return@LaunchedEffect
         when (state.notice) {
             null -> Unit
-            BackupNotice.ConfigSaved -> onClose()
+            BackupNotice.ConfigSaved -> {
+                passwordState.setTextAndPlaceCursorAtEnd("")
+                clearPassword = false
+                onClose()
+            }
             else -> {
-                inlineNotice = resolved
+                inlineNotice = freshNotice
                 viewModel.clearNotice()
             }
         }
     }
     val dismiss: () -> Unit = {
-        if (!busy) {
-            viewModel.updateDraft { WebDavDraft.fromConfig(state.config) }
+        if (!saving) {
+            passwordState.setTextAndPlaceCursorAtEnd("")
+            viewModel.updateDraft { WebDavDraft.fromConfig(config) }
             onClose()
         }
     }
@@ -80,43 +136,46 @@ internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: 
         show = show,
         title = stringResource(R.string.backup_webdav_settings),
         onDismissRequest = dismiss,
-        allowDismiss = !busy,
+        allowDismiss = !saving,
         startAction = {
-            AppBarButton(onClick = dismiss, enabled = !busy) {
+            AppBarButton(onClick = dismiss, enabled = !saving) {
                 Icon(MiuixIcons.Symbol.Close1.toImageVector(), stringResource(R.string.common_cancel))
             }
         },
     ) {
         val sheetFocus = LocalFocusManager.current
         Column(
-            modifier = Modifier.fillMaxWidth().imePadding(),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                WebDavField(draft.url, viewModel::setUrl, stringResource(R.string.backup_webdav_url), !busy, KeyboardType.Uri)
-                if (draft.isPlaintextHttp) {
+                WebDavField(urlState, stringResource(R.string.backup_webdav_url), !saving, KeyboardType.Uri)
+                if (isPlaintextHttp) {
                     WarningCard(stringResource(R.string.backup_webdav_plaintext_warning), Modifier.fillMaxWidth())
                 }
-                WebDavField(draft.directory, viewModel::setDirectory, stringResource(R.string.backup_webdav_directory), !busy)
-                WebDavField(draft.username, viewModel::setUsername, stringResource(R.string.backup_webdav_username), !busy)
+                WebDavField(directoryState, stringResource(R.string.backup_webdav_directory), !saving)
+                WebDavField(usernameState, stringResource(R.string.backup_webdav_username), !saving)
                 WebDavField(
-                    draft.passwordInput, viewModel::setPasswordInput, stringResource(R.string.backup_webdav_password),
-                    !busy && !draft.clearPassword, KeyboardType.Password, PasswordVisualTransformation(),
+                    passwordState, stringResource(R.string.backup_webdav_password),
+                    !saving && !clearPassword, KeyboardType.Password, PasswordOutputTransformation,
                 )
-                if (state.config.hasPassword) {
+                if (config.hasPassword) {
                     BackupSupportingText(stringResource(
-                        if (draft.clearPassword) R.string.backup_password_will_clear else R.string.backup_password_keep,
+                        if (clearPassword) R.string.backup_password_will_clear else R.string.backup_password_keep,
                     ))
                     CheckboxPreference(
                         title = stringResource(R.string.backup_password_clear),
-                        checked = draft.clearPassword,
-                        enabled = !busy,
+                        checked = clearPassword,
+                        enabled = !saving,
                         checkboxLocation = CheckboxLocation.End,
                         insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-                        onCheckedChange = viewModel::setClearPassword,
+                        onCheckedChange = { checked ->
+                            clearPassword = checked
+                            if (checked) passwordState.setTextAndPlaceCursorAtEnd("")
+                        },
                     )
                 }
                 val modes = WebDavProxyMode.entries
@@ -127,23 +186,25 @@ internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: 
                         WebDavProxyMode.ALWAYS -> R.string.backup_proxy_always
                         WebDavProxyMode.NEVER -> R.string.backup_proxy_never
                     }) },
-                    selectedIndex = modes.indexOf(draft.proxyMode),
-                    enabled = !busy,
+                    selectedIndex = modes.indexOf(proxyMode),
+                    enabled = !saving,
                     insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-                    onSelectedIndexChange = { viewModel.setProxyMode(modes[it]) },
+                    onSelectedIndexChange = { proxyMode = modes[it] },
                 )
-                WebDavField(
-                    draft.maxSnapshotsText, viewModel::setMaxSnapshotsText,
-                    stringResource(R.string.backup_webdav_max_snapshots), !busy, KeyboardType.Number,
-                )
+                WebDavField(maxSnapshotsState, stringResource(R.string.backup_webdav_max_snapshots), !saving, KeyboardType.Number)
                 BackupSupportingText(stringResource(R.string.backup_webdav_max_snapshots_summary))
             }
-            inlineNotice?.let { (message, isError) ->
-                Box(Modifier.fillMaxWidth().heightIn(max = 96.dp).verticalScroll(rememberScrollState())) {
-                    BackupInlineNotice(message, isError)
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 96.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                when {
+                    testing || saving -> InfiniteProgressIndicator(size = 18.dp)
+                    displayedNotice != null -> Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        BackupInlineNotice(displayedNotice.first, displayedNotice.second)
+                    }
                 }
             }
-            BackupDialogProgress(busy)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -151,22 +212,24 @@ internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: 
                 AppDialogButton(
                     text = stringResource(R.string.backup_webdav_test),
                     modifier = Modifier.weight(1f),
-                    enabled = !busy && draft.url.isNotBlank(),
+                    enabled = !saving && urlText.isNotBlank(),
                     onClick = {
-                        sheetFocus.clearFocus()
-                        inlineNotice = null
-                        viewModel.testWebDavConnection()
+                        if (!busy) {
+                            sheetFocus.clearFocus()
+                            viewModel.testWebDavConnection(buildDraft())
+                        }
                     },
                 )
                 AppDialogButton(
                     text = stringResource(R.string.save_text),
                     modifier = Modifier.weight(1f),
-                    enabled = !busy,
+                    enabled = !saving,
                     role = DialogActionRole.Primary,
                     onClick = {
-                        sheetFocus.clearFocus()
-                        inlineNotice = null
-                        viewModel.saveWebDavConfig()
+                        if (!busy) {
+                            sheetFocus.clearFocus()
+                            viewModel.saveWebDavConfig(buildDraft())
+                        }
                     },
                 )
             }
@@ -176,23 +239,21 @@ internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: 
 
 @Composable
 private fun WebDavField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     label: String,
     enabled: Boolean,
     keyboardType: KeyboardType = KeyboardType.Text,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
+    outputTransformation: OutputTransformation? = null,
 ) {
     GlassTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         label = label,
         colors = dialogTextFieldColors(),
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
-        maxLines = 1,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
-        visualTransformation = visualTransformation,
+        outputTransformation = outputTransformation,
     )
 }
 

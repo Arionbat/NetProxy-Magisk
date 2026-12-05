@@ -107,10 +107,10 @@ internal class BackupViewModel(
         mutableState.update { it.copy(selectedSections = it.selectedSections.toggle(section)) }
     }
 
-    fun saveWebDavConfig() {
+    fun saveWebDavConfig(draft: WebDavDraft = state.value.draft) {
         val current = state.value
         if (current.isBusy) return
-        val draft = current.draft
+        mutableState.update { it.copy(draft = draft) }
         draft.validate()?.let { return notify(BackupNotice.ValidationError(it)) }
         runOperation(BackupOperation.SAVING_CONFIG) {
             val saved = repository.saveConfig(draft.toPatchJson())
@@ -130,10 +130,10 @@ internal class BackupViewModel(
         }
     }
 
-    fun testWebDavConnection() {
+    fun testWebDavConnection(draft: WebDavDraft = state.value.draft) {
         val current = state.value
         if (current.isBusy) return
-        val draft = current.draft
+        mutableState.update { it.copy(draft = draft) }
         draft.validate(requireUrl = true)?.let { return notify(BackupNotice.ValidationError(it)) }
         runOperation(BackupOperation.TESTING_WEBDAV) {
             repository.testWebDav(draft.toPatchJson())

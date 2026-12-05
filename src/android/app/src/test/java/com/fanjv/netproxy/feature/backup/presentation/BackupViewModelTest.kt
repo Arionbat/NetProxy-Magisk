@@ -11,6 +11,7 @@ import com.fanjv.netproxy.feature.backup.data.LocalBackupArchive
 import com.fanjv.netproxy.feature.backup.model.BackupSection
 import com.fanjv.netproxy.feature.backup.model.MAX_BACKUP_UPLOAD_BYTES
 import com.fanjv.netproxy.feature.backup.model.RemoteSnapshot
+import com.fanjv.netproxy.feature.backup.model.WebDavDraft
 import com.fanjv.netproxy.feature.backup.model.WebDavValidationError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -151,6 +152,37 @@ class BackupViewModelTest {
         vm.clearNotice()
         assertNull(vm.state.value.notice)
         assertEquals(result.noticeId, vm.state.value.noticeId)
+    }
+
+    @Test fun testAndSaveValidateAndSubmitExplicitDraftsWithoutSetters() = runBlocking {
+        val requests = mutableListOf<ApiTestRequest>()
+        val testedDraft = WebDavDraft(url = "$url/test", passwordInput = "fake-test")
+        val savedDraft = WebDavDraft(url = "$url/save", passwordInput = "fake-save")
+        val vm = model(this, TestApiTransport {
+            when (it.method to it.path) {
+                "POST" to "/backup/test", "PUT" to "/backup/config" -> {
+                    requests += it
+                    config(address = savedDraft.url, hasPassword = true)
+                }
+                "GET" to "/backup/remote/list" -> list(name)
+                else -> unexpected(it)
+            }
+        })
+
+        vm.testWebDavConnection(testedDraft.copy(url = ""))
+        assertEquals(BackupNotice.ValidationError(WebDavValidationError.URL_REQUIRED), vm.state.value.notice)
+        vm.saveWebDavConfig(savedDraft.copy(maxSnapshotsText = "101"))
+        assertEquals(BackupNotice.ValidationError(WebDavValidationError.INVALID_MAX_SNAPSHOTS), vm.state.value.notice)
+        assertTrue(requests.isEmpty())
+
+        vm.testWebDavConnection(testedDraft)
+        vm.await { it.notice == BackupNotice.ConnectionSucceeded && !it.isBusy }
+        vm.saveWebDavConfig(savedDraft)
+        val saved = vm.await { it.notice == BackupNotice.ConfigSaved && !it.isBusy }
+        assertEquals(listOf("/backup/test", "/backup/config"), requests.map { it.path })
+        assertEquals(listOf(testedDraft.toPatchJson(), savedDraft.toPatchJson()), requests.map { it.body })
+        assertEquals(savedDraft.url, saved.config.url)
+        assertTrue(saved.draft.passwordInput.isEmpty())
     }
 
     @Test fun pushUsesChosenSectionsAndRefreshesSnapshotList() = runBlocking {
