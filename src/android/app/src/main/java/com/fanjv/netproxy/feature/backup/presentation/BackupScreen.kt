@@ -196,7 +196,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                                     title = stringResource(R.string.backup_import_local),
                                     summary = stringResource(R.string.backup_import_local_summary),
                                     enabled = enabled,
-                                    inProgress = state.activeOperation == BackupOperation.PREVIEWING,
+                                    inProgress = state.activeOperation == BackupOperation.PREVIEWING_LOCAL,
                                     onClick = openArchive@{
                                         if (state.isBusy) return@openArchive
                                         runCatching {
@@ -340,6 +340,8 @@ private fun LazyListScope.backupWebDavSection(
                 CardItem(snapshot.name) {
                     val timestamp = snapshot.createdAt.ifBlank { snapshot.modifiedAt }
                     val size = formatBytes(snapshot.size)
+                    val previewing = state.activeOperation == BackupOperation.PREVIEWING_REMOTE &&
+                        state.previewingSnapshot == snapshot.name
                     BasicComponent(
                         title = snapshot.name,
                         summary = if (timestamp.isBlank()) size else stringResource(
@@ -348,15 +350,21 @@ private fun LazyListScope.backupWebDavSection(
                         enabled = enabled,
                         onClick = { if (!state.isBusy) viewModel.previewRemote(snapshot) },
                         endActions = {
-                            IconButton(
-                                onClick = { if (!state.isBusy) viewModel.requestDeleteSnapshot(snapshot) },
-                                enabled = enabled,
-                            ) {
-                                Icon(
-                                    MiuixIcons.Symbol.Delete.toImageVector(),
-                                    contentDescription = stringResource(R.string.common_delete),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
+                            if (previewing) {
+                                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                                    InfiniteProgressIndicator(size = 18.dp)
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { if (!state.isBusy) viewModel.requestDeleteSnapshot(snapshot) },
+                                    enabled = enabled,
+                                ) {
+                                    Icon(
+                                        MiuixIcons.Symbol.Delete.toImageVector(),
+                                        contentDescription = stringResource(R.string.common_delete),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
                             }
                         },
                     )

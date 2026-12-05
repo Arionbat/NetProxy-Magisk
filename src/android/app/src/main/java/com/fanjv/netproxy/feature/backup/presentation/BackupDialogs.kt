@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -58,6 +58,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val PasswordOutputTransformation = OutputTransformation {
     for (index in 0 until length) replace(index, index + 1, "\u2022")
+}
+
+private val MaxSnapshotsInputTransformation = InputTransformation {
+    if (length > 2 || asCharSequence().any { !it.isDigit() }) revertAllChanges()
 }
 
 @Composable
@@ -191,7 +195,10 @@ internal fun WebDavConfigDialog(
                     insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
                     onSelectedIndexChange = { proxyMode = modes[it] },
                 )
-                WebDavField(maxSnapshotsState, stringResource(R.string.backup_webdav_max_snapshots), !saving, KeyboardType.Number)
+                WebDavField(
+                    maxSnapshotsState, stringResource(R.string.backup_webdav_max_snapshots), !saving, KeyboardType.Number,
+                    inputTransformation = MaxSnapshotsInputTransformation,
+                )
                 BackupSupportingText(stringResource(R.string.backup_webdav_max_snapshots_summary))
             }
             Box(
@@ -244,6 +251,7 @@ private fun WebDavField(
     enabled: Boolean,
     keyboardType: KeyboardType = KeyboardType.Text,
     outputTransformation: OutputTransformation? = null,
+    inputTransformation: InputTransformation? = null,
 ) {
     GlassTextField(
         state = state,
@@ -253,6 +261,7 @@ private fun WebDavField(
         modifier = Modifier.fillMaxWidth(),
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
+        inputTransformation = inputTransformation,
         outputTransformation = outputTransformation,
     )
 }
@@ -276,9 +285,10 @@ internal fun RestorePreviewDialog(
     val (message, isError) = resolveBackupNotice(state.notice)
     val openedNoticeId = remember(show) { state.noticeId }
     var inlineError by remember(show) { mutableStateOf<String?>(null) }
+    val hasFreshError = show && state.noticeId > openedNoticeId && isError
+    val displayedError = if (hasFreshError) message else inlineError
     LaunchedEffect(show, state.noticeId) {
-        if (!show || state.noticeId <= openedNoticeId) return@LaunchedEffect
-        if (isError) {
+        if (hasFreshError) {
             inlineError = message
             viewModel.clearNotice()
         }
@@ -319,8 +329,7 @@ internal fun RestorePreviewDialog(
                 }
                 WarningCard(stringResource(R.string.backup_restore_warning), Modifier.fillMaxWidth())
             }
-            inlineError?.let { BackupDialogError(it) }
-            BackupDialogProgress(restoring)
+            BackupDialogStatus(restoring, displayedError)
             BackupDialogButtons(
                 cancelEnabled = !restoring,
                 onCancel = viewModel::dismissRestorePreview,
@@ -348,9 +357,10 @@ internal fun DeleteSnapshotDialog(
     val (message, isError) = resolveBackupNotice(state.notice)
     val openedNoticeId = remember(show) { state.noticeId }
     var inlineError by remember(show) { mutableStateOf<String?>(null) }
+    val hasFreshError = show && state.noticeId > openedNoticeId && isError
+    val displayedError = if (hasFreshError) message else inlineError
     LaunchedEffect(show, state.noticeId) {
-        if (!show || state.noticeId <= openedNoticeId) return@LaunchedEffect
-        if (isError) {
+        if (hasFreshError) {
             inlineError = message
             viewModel.clearNotice()
         }
@@ -363,8 +373,7 @@ internal fun DeleteSnapshotDialog(
         onDismissFinished = onDismissFinished,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            inlineError?.let { BackupDialogError(it) }
-            BackupDialogProgress(deleting)
+            BackupDialogStatus(deleting, displayedError)
             BackupDialogButtons(
                 cancelEnabled = !deleting,
                 onCancel = viewModel::dismissDeleteSnapshot,
@@ -390,16 +399,18 @@ internal fun BackupInlineNotice(message: String, isError: Boolean) {
 }
 
 @Composable
-private fun BackupDialogError(message: String) {
-    Box(Modifier.fillMaxWidth().heightIn(max = 96.dp).verticalScroll(rememberScrollState())) {
-        BackupInlineNotice(message, isError = true)
-    }
-}
-
-@Composable
-private fun BackupDialogProgress(busy: Boolean) {
-    if (busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        InfiniteProgressIndicator(Modifier.size(20.dp))
+private fun BackupDialogStatus(busy: Boolean, error: String?) {
+    if (!busy && error == null) return
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 96.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        when {
+            busy -> InfiniteProgressIndicator(size = 18.dp)
+            error != null -> Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                BackupInlineNotice(error, isError = true)
+            }
+        }
     }
 }
 

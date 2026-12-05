@@ -62,11 +62,11 @@ class BackupModelsTest {
             assertEquals(WebDavValidationError.INVALID_CREDENTIALS, WebDavDraft(username = "x$character").validate())
             assertEquals(WebDavValidationError.INVALID_CREDENTIALS, WebDavDraft(passwordInput = "x$character").validate())
         }
-        for (invalid in listOf("invalid", "-1", "101", "99999999999", "1.5")) {
+        for (invalid in listOf("invalid", "-1", "11", "99999999999", "1.5")) {
             assertEquals(WebDavValidationError.INVALID_MAX_SNAPSHOTS, WebDavDraft(maxSnapshotsText = invalid).validate())
         }
         assertEquals(0, WebDavDraft(maxSnapshotsText = "  ").parseMaxSnapshots())
-        assertEquals(100, WebDavDraft(maxSnapshotsText = " 100 ").parseMaxSnapshots())
+        assertEquals(10, WebDavDraft(maxSnapshotsText = " 10 ").parseMaxSnapshots())
     }
 
     @Test fun webDavPatchOmitsNullAndDistinguishesKeepSetAndClearPassword() {

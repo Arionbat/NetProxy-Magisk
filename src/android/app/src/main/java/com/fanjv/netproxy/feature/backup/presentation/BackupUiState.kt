@@ -10,7 +10,8 @@ import com.fanjv.netproxy.feature.backup.model.WebDavDraft
 import com.fanjv.netproxy.feature.backup.model.WebDavValidationError
 
 internal enum class BackupOperation {
-    SAVING_CONFIG, TESTING_WEBDAV, PUSHING_REMOTE, EXPORTING_LOCAL, PREVIEWING, RESTORING, DELETING_SNAPSHOT,
+    SAVING_CONFIG, TESTING_WEBDAV, PUSHING_REMOTE, EXPORTING_LOCAL,
+    PREVIEWING_LOCAL, PREVIEWING_REMOTE, RESTORING, DELETING_SNAPSHOT,
 }
 
 internal sealed interface RestoreSource {
@@ -61,6 +62,7 @@ internal data class BackupUiState(
     val snapshotsLoaded: Boolean = false,
     val snapshotsError: String? = null,
     val activeOperation: BackupOperation? = null,
+    val previewingSnapshot: String? = null,
     val restorePreview: RestorePreviewState? = null,
     val deleteCandidate: RemoteSnapshot? = null,
     val notice: BackupNotice? = null,

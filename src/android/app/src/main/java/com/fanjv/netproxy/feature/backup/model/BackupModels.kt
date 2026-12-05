@@ -8,7 +8,7 @@ import kotlinx.serialization.json.put
 import java.net.URI
 
 internal const val MAX_BACKUP_UPLOAD_BYTES = 4 * 1024 * 1024
-internal const val MAX_WEBDAV_SNAPSHOTS = 100
+internal const val MAX_WEBDAV_SNAPSHOTS = 10
 private val SNAPSHOT_FILENAME_REGEX = Regex("^netproxy-backup-[0-9]{8}-[0-9]{6}\\.zip$")
 
 /** 远程快照名称必须可安全作为一个路径段使用。 */

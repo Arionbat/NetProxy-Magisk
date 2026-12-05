@@ -57,7 +57,7 @@
     <string name="backup_proxy_always">Всегда через прокси</string>
     <string name="backup_proxy_never">Всегда напрямую</string>
     <string name="backup_webdav_max_snapshots">Число хранимых копий</string>
-    <string name="backup_webdav_max_snapshots_summary">От 0 до 100. Значение 0 отключает ограничение.</string>
+    <string name="backup_webdav_max_snapshots_summary">От 0 до 10. Значение 0 отключает ограничение.</string>
     <string name="backup_webdav_test">Проверить подключение</string>
     <string name="backup_restore_local_source">Локальный ZIP-архив</string>
     <string name="backup_restore_preview">Предпросмотр восстановления</string>
@@ -89,7 +89,7 @@
     <string name="backup_error_url">Укажите действительный URL HTTP или HTTPS без учётных данных, строки запроса и фрагмента.</string>
     <string name="backup_error_directory">Укажите допустимый каталог WebDAV без сегментов родительского каталога (..) и обратных косых черт.</string>
     <string name="backup_error_credentials">Имя пользователя или пароль содержит недопустимые символы.</string>
-    <string name="backup_error_max_snapshots">Введите целое число от 0 до 100.</string>
+    <string name="backup_error_max_snapshots">Введите целое число от 0 до 10.</string>
     <string name="backup_error_cleanup">Не удалось подтвердить завершение очистки. Перезагрузите устройство перед повторной попыткой. %1$s</string>
     <string name="backup_error_with_cause">%1$s: %2$s</string>
     <string name="search">Поиск приложений</string>

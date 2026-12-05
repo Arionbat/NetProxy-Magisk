@@ -172,15 +172,20 @@ internal class BackupViewModel(
         previewLocalArchive { LocalBackupArchive(readBytes(), displayName) }
 
     fun previewLocalArchive(readArchive: suspend () -> LocalBackupArchive) {
-        runOperation(BackupOperation.PREVIEWING) {
+        runOperation(BackupOperation.PREVIEWING_LOCAL) {
             val archive = readArchive()
             setRestorePreview(RestoreSource.Local(archive.bytes, archive.displayName), repository.previewLocal(archive.bytes))
         }
     }
 
     fun previewRemote(snapshot: RemoteSnapshot) {
-        runOperation(BackupOperation.PREVIEWING) {
-            setRestorePreview(RestoreSource.Remote(snapshot.name), repository.previewRemote(snapshot.name))
+        runOperation(BackupOperation.PREVIEWING_REMOTE) {
+            mutableState.update { it.copy(previewingSnapshot = snapshot.name) }
+            try {
+                setRestorePreview(RestoreSource.Remote(snapshot.name), repository.previewRemote(snapshot.name))
+            } finally {
+                mutableState.update { it.copy(previewingSnapshot = null) }
+            }
         }
     }
 

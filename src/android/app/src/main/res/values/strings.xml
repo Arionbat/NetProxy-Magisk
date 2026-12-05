@@ -57,7 +57,7 @@
     <string name="backup_proxy_always">Always use proxy</string>
     <string name="backup_proxy_never">Always connect directly</string>
     <string name="backup_webdav_max_snapshots">Snapshots to keep</string>
-    <string name="backup_webdav_max_snapshots_summary">From 0 to 100. Use 0 to keep all snapshots.</string>
+    <string name="backup_webdav_max_snapshots_summary">From 0 to 10. Use 0 to keep all snapshots.</string>
     <string name="backup_webdav_test">Test connection</string>
     <string name="backup_restore_local_source">Local ZIP file</string>
     <string name="backup_restore_preview">Restore preview</string>
@@ -89,7 +89,7 @@
     <string name="backup_error_url">Enter a valid HTTP or HTTPS URL without credentials, a query, or a fragment.</string>
     <string name="backup_error_directory">Enter a valid WebDAV directory without parent (..) segments or backslashes.</string>
     <string name="backup_error_credentials">The username or password contains unsupported characters.</string>
-    <string name="backup_error_max_snapshots">Enter a whole number from 0 to 100.</string>
+    <string name="backup_error_max_snapshots">Enter a whole number from 0 to 10.</string>
     <string name="backup_error_cleanup">Cleanup could not be confirmed. Reboot the device before retrying. %1$s</string>
     <string name="backup_error_with_cause">%1$s: %2$s</string>
     <string name="search">Search apps</string>

@@ -171,7 +171,7 @@ class BackupViewModelTest {
 
         vm.testWebDavConnection(testedDraft.copy(url = ""))
         assertEquals(BackupNotice.ValidationError(WebDavValidationError.URL_REQUIRED), vm.state.value.notice)
-        vm.saveWebDavConfig(savedDraft.copy(maxSnapshotsText = "101"))
+        vm.saveWebDavConfig(savedDraft.copy(maxSnapshotsText = "11"))
         assertEquals(BackupNotice.ValidationError(WebDavValidationError.INVALID_MAX_SNAPSHOTS), vm.state.value.notice)
         assertTrue(requests.isEmpty())
 
@@ -269,7 +269,8 @@ class BackupViewModelTest {
             archive
         }
         try {
-            assertEquals(BackupOperation.PREVIEWING, vm.state.value.activeOperation)
+            assertEquals(BackupOperation.PREVIEWING_LOCAL, vm.state.value.activeOperation)
+            assertNull(vm.state.value.previewingSnapshot)
         } finally {
             releaseArchive.complete(Unit)
         }
@@ -277,6 +278,38 @@ class BackupViewModelTest {
         val source = state.restorePreview?.source as RestoreSource.Local
         assertArrayEquals(zip, source.bytes)
         assertEquals("archive-from-picker.zip", source.displayName)
+    }
+
+    @Test fun remotePreviewTracksOnlyTheRequestedSnapshotUntilSuccessOrError() = runBlocking {
+        for (fails in listOf(false, true)) {
+            val release = CompletableDeferred<Unit>()
+            val vm = model(this, TestApiTransport { request ->
+                assertEquals("/backup/preview", request.path)
+                assertEquals(JsonPrimitive(name), request.body["remote"])
+                release.await()
+                if (fails) apiError(422, "backup.validation_failed", "归档校验失败", "{}") else preview()
+            })
+            vm.previewRemote(RemoteSnapshot(name))
+            try {
+                val inFlight = vm.state.value
+                assertEquals(BackupOperation.PREVIEWING_REMOTE, inFlight.activeOperation)
+                assertEquals(name, inFlight.previewingSnapshot)
+                vm.previewRemote(RemoteSnapshot(newer))
+                assertEquals(name, vm.state.value.previewingSnapshot)
+            } finally {
+                release.complete(Unit)
+            }
+
+            val completed = vm.await { !it.isBusy }
+            assertNull(completed.previewingSnapshot)
+            if (fails) {
+                assertEquals(BackupNotice.ApiError("backup.validation_failed", "归档校验失败"), completed.notice)
+                assertNull(completed.restorePreview)
+            } else {
+                assertNull(completed.notice)
+                assertEquals(RestoreSource.Remote(name), completed.restorePreview?.source)
+            }
+        }
     }
 
     @Test fun localAndRemotePreviewRestoreOnlyTheSelectedAvailableSections() = runBlocking {

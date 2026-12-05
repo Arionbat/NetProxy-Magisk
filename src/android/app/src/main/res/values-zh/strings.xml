@@ -57,7 +57,7 @@
     <string name="backup_proxy_always">始终走代理</string>
     <string name="backup_proxy_never">始终直连</string>
     <string name="backup_webdav_max_snapshots">保留快照数</string>
-    <string name="backup_webdav_max_snapshots_summary">支持 0–100，0 表示不限制保留数量。</string>
+    <string name="backup_webdav_max_snapshots_summary">支持 0–10，0 表示不限制保留数量。</string>
     <string name="backup_webdav_test">测试连接</string>
     <string name="backup_restore_local_source">本地 ZIP 文件</string>
     <string name="backup_restore_preview">恢复预览</string>
@@ -89,7 +89,7 @@
     <string name="backup_error_url">请输入有效的 HTTP 或 HTTPS 地址，不要包含凭据、查询参数或片段。</string>
     <string name="backup_error_directory">请输入有效的 WebDAV 目录，不要使用上级路径（..）或反斜杠。</string>
     <string name="backup_error_credentials">用户名或密码包含不受支持的字符。</string>
-    <string name="backup_error_max_snapshots">请输入 0 到 100 之间的整数。</string>
+    <string name="backup_error_max_snapshots">请输入 0 到 10 之间的整数。</string>
     <string name="backup_error_cleanup">无法确认清理已完成。建议重启设备后再试。%1$s</string>
     <string name="backup_error_with_cause">%1$s：%2$s</string>
     <string name="search">搜索应用</string>
