@@ -2,6 +2,11 @@ import { CONTRACT_SCHEMA, type CtlResult, type ExecResult, type InboundBackend, 
 import { COMMANDS } from './commands.ts'
 import inboundDefaults from '../../module/config/inbound/inbound.json' with { type: 'json' }
 
+const BACKUP_CODES = new Map([
+  ['test', 'backup.tested'], ['export', 'backup.exported'], ['import', 'backup.imported'],
+  ['preview', 'backup.previewed'], ['push', 'backup.pushed'], ['pull', 'backup.pulled'], ['delete', 'backup.deleted'],
+])
+
 const GROUP_DEFAULTS = {
   auto_update: false,
   update_interval: 0,
@@ -148,7 +153,8 @@ function execute(args: string[]): CtlResult<unknown> {
   if (command === 'backup') {
     if (action === 'config') return response('backup.config', '备份设置（预览）', { webdav: { url: '', directory: '', username: '', has_password: false, plaintext_http: false, configured: false, proxy_mode: 'auto', max_snapshots: 0 } })
     if (action === 'list') return response('backup.list', '备份列表（预览）', { snapshots: [] })
-    if (COMMANDS.backup.actions.some(value => value === action)) return response(`backup.${action}`, '备份操作（预览）', {})
+    const code = BACKUP_CODES.get(action)
+    if (code) return response(code, '备份操作（预览）', {})
     return failure('usage.invalid', '未知备份操作')
   }
 

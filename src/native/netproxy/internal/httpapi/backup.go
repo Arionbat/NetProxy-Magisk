@@ -46,7 +46,7 @@ func (s *Server) readBackupConfig(ctx context.Context, r *http.Request) (contrac
 
 func backupPatch(r *http.Request) (*backup.ConfigPatch, error) {
 	var raw jsontext.Value
-	if err := decodeRequest(r, &raw); err != nil {
+	if err := decodeBackupRequest(r, &raw); err != nil {
 		return nil, err
 	}
 	p, err := backup.ParseConfigPatch(raw)
@@ -192,7 +192,12 @@ func backupEmptyBody(r *http.Request) error {
 }
 
 func backupMedia(r *http.Request) string {
-	return strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0])
+	return strings.ToLower(strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]))
+}
+
+func decodeBackupRequest(r *http.Request, target any) error {
+	r.Header.Set("Content-Type", backupMedia(r))
+	return decodeRequest(r, target)
 }
 
 func (s *Server) readZipUpload(r *http.Request, limit int64) (string, error) {
@@ -229,7 +234,7 @@ func (s *Server) previewBackup(ctx context.Context, r *http.Request) (contract.R
 		var q struct {
 			Remote string `json:"remote"`
 		}
-		if err = decodeRequest(r, &q); err == nil {
+		if err = decodeBackupRequest(r, &q); err == nil {
 			data, err = module.PreviewBackupRemote(ctx, s.options, q.Remote)
 		}
 	} else {
@@ -269,7 +274,7 @@ func (s *Server) pushBackup(ctx context.Context, r *http.Request) (contract.Resu
 		Sections []string `json:"sections"`
 	}
 	if present {
-		if err = decodeRequest(r, &q); err != nil {
+		if err = decodeBackupRequest(r, &q); err != nil {
 			return contract.Result{}, err
 		}
 	}
@@ -290,7 +295,10 @@ func (s *Server) pullBackup(ctx context.Context, r *http.Request) (contract.Resu
 		Name     string   `json:"name"`
 		Sections []string `json:"sections"`
 	}
-	if err := resourceDecode(r, &q); err != nil {
+	if _, err := resourceQuery(r); err != nil {
+		return contract.Result{}, err
+	}
+	if err := decodeBackupRequest(r, &q); err != nil {
 		return contract.Result{}, err
 	}
 	data, err := module.RestoreBackupRemote(ctx, s.options, q.Name, q.Sections)

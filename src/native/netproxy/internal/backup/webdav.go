@@ -39,6 +39,22 @@ func rejectRedirect() *Error {
 	return failure("webdav_redirect_rejected", "拒绝不安全的 WebDAV 重定向", 502)
 }
 
+func sameOrigin(a, b *url.URL) bool {
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "http":
+			return "80"
+		case "https":
+			return "443"
+		}
+		return ""
+	}
+	return a != nil && b != nil && strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+}
+
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) == 0 {
 		return nil
@@ -51,7 +67,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
 	for _, prev := range via {
-		if req.URL.Scheme != prev.URL.Scheme || !strings.EqualFold(req.URL.Host, prev.URL.Host) {
+		if !sameOrigin(req.URL, prev.URL) {
 			req.Header.Del("Authorization")
 			break
 		}
@@ -112,6 +128,26 @@ func NewWebDAVClient(cfg WebDAVConfig, proxyURL string) (*WebDAVClient, error) {
 		return nil, webdavFailed()
 	}
 	return client, nil
+}
+
+func (c *WebDAVClient) Close() {
+	if c == nil {
+		return
+	}
+	if c.direct != nil {
+		c.direct.CloseIdleConnections()
+	}
+	if c.proxy != nil {
+		c.proxy.CloseIdleConnections()
+	}
+}
+
+func drainAndClose(resp *http.Response) {
+	if resp == nil || resp.Body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	_ = resp.Body.Close()
 }
 
 func (c *WebDAVClient) target(directory, filename string) *url.URL {
@@ -186,21 +222,19 @@ func (c *WebDAVClient) do(ctx context.Context, method string, u *url.URL, depth 
 	}
 	resp, err := send(client)
 	if ctx.Err() != nil {
-		if resp != nil {
-			resp.Body.Close()
-		}
+		drainAndClose(resp)
 		return nil, ctx.Err()
 	}
 	if v, ok := errors.AsType[*Error](err); ok {
+		drainAndClose(resp)
 		return nil, v
 	}
 	if c.cfg.ProxyMode == "auto" && c.proxy != nil && ((err != nil && retryableTransport(err)) || (resp != nil && gateway(resp.StatusCode))) {
-		if resp != nil {
-			resp.Body.Close()
-		}
+		drainAndClose(resp)
 		resp, err = send(c.direct)
 	}
 	if err != nil {
+		drainAndClose(resp)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -237,17 +271,28 @@ func (c *WebDAVClient) probe(ctx context.Context, directory string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 && resp.StatusCode != 207 {
+	defer drainAndClose(resp)
+	switch resp.StatusCode {
+	case http.StatusMultiStatus:
+		_, err := multistatus(resp.Body)
+		return err
+	case http.StatusOK:
+		if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+			return webdavFailed()
+		}
+		return nil
+	default:
 		return responseError(resp.StatusCode)
 	}
-	return nil
 }
 
 func (c *WebDAVClient) Test(ctx context.Context) error {
 	err := c.probe(ctx, c.cfg.Directory)
-	if v, ok := errors.AsType[*Error](err); ok && v.Code == "backup.remote_not_found" && c.cfg.Directory != "" {
-		return c.probe(ctx, "")
+	if v, ok := errors.AsType[*Error](err); ok && c.cfg.Directory != "" {
+		data, _ := v.Data.(map[string]int)
+		if v.Code == "backup.remote_not_found" || (v.Code == "backup.webdav_failed" && data["remote_status"] == http.StatusConflict) {
+			return c.probe(ctx, "")
+		}
 	}
 	return err
 }
@@ -308,7 +353,7 @@ func multistatus(r io.Reader) ([]davEntry, error) {
 
 func resourcePath(base *url.URL, href string) (string, bool) {
 	u, err := base.Parse(strings.TrimSpace(href))
-	if err != nil || u.User != nil || u.Scheme != base.Scheme || !strings.EqualFold(u.Host, base.Host) || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.User != nil || !sameOrigin(u, base) || u.RawQuery != "" || u.Fragment != "" {
 		return "", false
 	}
 	return u.Path, true
@@ -319,7 +364,7 @@ func (c *WebDAVClient) existingCollection(ctx context.Context, dir string) error
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp)
 	if resp.StatusCode != 207 && resp.StatusCode != 200 {
 		return responseError(resp.StatusCode)
 	}
@@ -349,7 +394,7 @@ func (c *WebDAVClient) EnsureDirectory(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		resp.Body.Close()
+		drainAndClose(resp)
 		switch resp.StatusCode {
 		case 200, 201, 204, 405:
 			continue
@@ -369,7 +414,7 @@ func (c *WebDAVClient) List(ctx context.Context) ([]RemoteSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp)
 	list := []RemoteSnapshot{}
 	if resp.StatusCode == 404 && c.cfg.Directory != "" {
 		return list, nil
@@ -447,7 +492,7 @@ func (c *WebDAVClient) Upload(ctx context.Context, name, sourcePath string) erro
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp)
 	switch resp.StatusCode {
 	case 200, 201, 204:
 		return nil
@@ -506,7 +551,7 @@ func (c *WebDAVClient) Delete(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp)
 	switch resp.StatusCode {
 	case 200, 202, 204:
 		return nil

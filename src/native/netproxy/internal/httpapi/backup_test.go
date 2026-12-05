@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/backup"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/catalog"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/module"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/paths"
 )
@@ -58,7 +60,7 @@ func TestBackupHTTPRoundTripAndLimits(t *testing.T) {
 		t.Fatalf("Content-Length = %q，实际归档 %d 字节", got, len(payload))
 	}
 	for _, action := range []string{"preview", "import?sections=module"} {
-		w := backupRequest(s, "POST", action, "application/zip", payload, true)
+		w := backupRequest(s, "POST", action, "Application/Zip", payload, true)
 		if w.Code != 200 {
 			t.Fatal(action, w.Body.String())
 		}
@@ -98,6 +100,56 @@ func TestBackupHTTPRoundTripAndLimits(t *testing.T) {
 	if w.Code != 422 || !strings.Contains(w.Body.String(), "backup.validation_failed") {
 		t.Fatal(w.Code, w.Body.String())
 	}
+}
+
+func TestBackupCatalogSwapRetainsSubscriptionWatch(t *testing.T) {
+	h, _, client := runningWatcherHub(t)
+	root := h.server.options.CatalogRoot
+	group := filepath.Join(root, "subscription-test")
+	staging := filepath.Join(root, ".backup-restore-sim")
+	next := filepath.Join(staging, "next")
+	if err := os.CopyFS(next, os.DirFS(group)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(next, "meta.json")
+	meta, err := catalog.LoadMetadataLocked(path, "subscription-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.Name = "REPLACED_GROUP"
+	if err = catalog.SaveMetadataAtomicLocked(path, meta); err != nil {
+		t.Fatal(err)
+	}
+	waitSnapshot := func(name string) {
+		t.Helper()
+		timeout := time.NewTimer(5 * time.Second)
+		defer timeout.Stop()
+		for {
+			select {
+			case event := <-client.messages:
+				if event.name == "subscriptions" && bytes.Contains(event.content, []byte(name)) {
+					return
+				}
+			case <-h.done:
+				t.Fatal("监听意外结束", name)
+			case <-timeout.C:
+				t.Fatal("未收到订阅快照", name)
+			}
+		}
+	}
+	if err = os.Rename(group, filepath.Join(staging, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(next, group); err != nil {
+		t.Fatal(err)
+	}
+	// 快照在目录重新核对后发布；此时旧 inode 仍存在，不能依赖它被删除才重新监听。
+	waitSnapshot(meta.Name)
+	if err = os.RemoveAll(staging); err != nil {
+		t.Fatal(err)
+	}
+	renameWatcherFixture(t, root, "NEW_INODE_EDIT")
+	waitSnapshot("NEW_INODE_EDIT")
 }
 
 func TestBackupHTTPRemoteOperations(t *testing.T) {
@@ -172,7 +224,10 @@ func TestBackupHTTPRemoteOperations(t *testing.T) {
 	if !strings.Contains(string(rows.Data), pushedData.Filename) || strings.Contains(string(rows.Data), old) {
 		t.Fatal(string(rows.Data))
 	}
-	call("POST", "preview", fmt.Sprintf(`{"remote":%q}`, pushedData.Filename), "backup.previewed")
+	wPreview := backupRequest(s, "POST", "preview", "Application/JSON; charset=utf-8", []byte(fmt.Sprintf(`{"remote":%q}`, pushedData.Filename)), false)
+	if wPreview.Code != 200 || !strings.Contains(wPreview.Body.String(), "backup.previewed") {
+		t.Fatal(wPreview.Code, wPreview.Body.String())
+	}
 	call("POST", "remote/pull", fmt.Sprintf(`{"name":%q}`, pushedData.Filename), "backup.pulled")
 	call("DELETE", "remote/"+pushedData.Filename, "", "backup.deleted")
 	w, _ := resourceRequest(t, s, "POST", "/api/v1/backup/remote/pull", fmt.Sprintf(`{"name":%q}`, pushedData.Filename))

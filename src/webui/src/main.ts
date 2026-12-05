@@ -218,7 +218,7 @@ async function run(raw: string) {
       failed = !decoded.ok
       if (failed && !err && (decoded.code.startsWith('transport.') || !out)) err = decoded.message
       if (!args.includes('--raw')) out = formatCtlOutput(out)
-      if (['service', 'sub', 'node', 'catalog'].includes(args[0])) void refreshCompletions()
+      if (['service', 'sub', 'node', 'catalog', 'backup'].includes(args[0])) void refreshCompletions()
     }
     failed ||= code !== 0
     append(resultOutput, kind, out)

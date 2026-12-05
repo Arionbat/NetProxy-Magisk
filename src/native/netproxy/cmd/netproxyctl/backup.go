@@ -80,6 +80,9 @@ func (c *cli) backup(ctx context.Context, args []string) error {
 	if action == "config" {
 		code, data, err = c.backupConfig(ctx, args)
 		message = "备份设置"
+		if code == "backup.config_saved" {
+			message = "备份设置已保存"
+		}
 	} else {
 		var target string
 		var needsTarget bool

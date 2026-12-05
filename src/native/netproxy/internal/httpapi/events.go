@@ -63,6 +63,7 @@ type eventHub struct {
 	epoch      atomic.Uint64
 	native     atomic.Pointer[moduleapp.ServiceState]
 	stateCache eventStateCache
+	watched    map[string]os.FileInfo
 }
 
 func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
@@ -418,26 +419,48 @@ func (h *eventHub) watchDirectories(watcher *fsnotify.Watcher) error {
 			}
 		}
 	}
-	known := make(map[string]bool)
-	for _, path := range watcher.WatchList() {
-		known[path] = true
+	targets := make(map[string]bool, len(directories))
+	for _, dir := range directories {
+		targets[dir] = true
 	}
-	for _, directory := range directories {
-		if known[directory] {
+	known := make(map[string]bool)
+	for _, dir := range watcher.WatchList() {
+		if !targets[dir] {
+			_ = watcher.Remove(dir)
 			continue
 		}
-		info, err := os.Lstat(directory)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
+		known[dir] = true
+	}
+	if h.watched == nil {
+		h.watched = make(map[string]os.FileInfo)
+	}
+	for dir := range h.watched {
+		if !known[dir] {
+			delete(h.watched, dir)
 		}
-		if err != nil {
+	}
+	for dir := range targets {
+		info, err := os.Lstat(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
-			if err := watcher.Add(directory); err != nil {
+		if err != nil || !info.IsDir() {
+			if known[dir] {
+				_ = watcher.Remove(dir)
+			}
+			delete(h.watched, dir)
+			continue
+		}
+		// 恢复会保留已改名的旧目录供回滚；监听路径仍存在不代表监听的是新 inode。
+		if !known[dir] || !os.SameFile(h.watched[dir], info) {
+			if known[dir] {
+				_ = watcher.Remove(dir)
+			}
+			if err := watcher.Add(dir); err != nil {
 				return err
 			}
 		}
+		h.watched[dir] = info
 	}
 	return nil
 }

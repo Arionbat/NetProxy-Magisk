@@ -27,6 +27,7 @@ func davClient(t *testing.T, raw, directory, mode, proxy string) *WebDAVClient {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(c.Close)
 	return c
 }
 
@@ -413,9 +414,117 @@ func TestWebDAVMissingDirectoryAndAuth(t *testing.T) {
 	}
 }
 
+func TestWebDAVProbeResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		mime, body string
+	}{
+		{"html", 200, "Text/HTML; charset=utf-8", "<html/>"},
+		{"invalid_xml", 207, "text/xml", "<html/>"},
+		{"missing_tree", 409, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := davServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/" {
+					if tc.status != 409 {
+						t.Error("不应回退到根目录")
+					}
+					w.WriteHeader(207)
+					fmt.Fprint(w, "<multistatus/>")
+					return
+				}
+				w.Header().Set("Content-Type", tc.mime)
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			})
+			err := davClient(t, server.URL, "child", "never", "").Test(t.Context())
+			if tc.status == 409 {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				wantCode(t, err, "backup.webdav_failed")
+			}
+		})
+	}
+}
+
+type davTransport struct {
+	roundTrip  func(*http.Request) (*http.Response, error)
+	idleCloses int
+}
+
+func (tr *davTransport) RoundTrip(r *http.Request) (*http.Response, error) { return tr.roundTrip(r) }
+func (tr *davTransport) CloseIdleConnections()                             { tr.idleCloses++ }
+
+type trackedDAVBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *trackedDAVBody) Close() error { b.closed = true; return nil }
+
+func TestWebDAVCloseAndRejectedRedirect(t *testing.T) {
+	(*WebDAVClient)(nil).Close()
+	new(WebDAVClient).Close()
+	c := davClient(t, "https://fixture.invalid", "", "auto", "http://proxy.invalid")
+	body := &trackedDAVBody{Reader: strings.NewReader("redirect")}
+	proxy := &davTransport{roundTrip: func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 302, Header: http.Header{"Location": []string{"http://fixture.invalid"}}, Body: body}, nil
+	}}
+	direct := &davTransport{}
+	c.direct.Transport, c.proxy.Transport = direct, proxy
+	_, err := c.do(t.Context(), "GET", c.base, "", nil)
+	wantCode(t, err, "backup.webdav_redirect_rejected")
+	c.Close()
+	c.Close()
+	if !body.closed || proxy.idleCloses != 2 || direct.idleCloses != 2 {
+		t.Fatal(body.closed, proxy.idleCloses, direct.idleCloses)
+	}
+}
+
+func TestWebDAVDefaultPorts(t *testing.T) {
+	for _, tc := range []struct{ scheme, port string }{{"http", "80"}, {"https", "443"}} {
+		t.Run(tc.scheme, func(t *testing.T) {
+			origin := tc.scheme + "://fixture.invalid"
+			c := davClient(t, origin+":"+tc.port, "", "never", "")
+			c.direct.Transport = &davTransport{roundTrip: func(r *http.Request) (*http.Response, error) {
+				h := make(http.Header)
+				body := ""
+				status := 200
+				switch {
+				case r.Method == "PROPFIND":
+					body = "<multistatus><response><href>" + origin + "/" + newest + "</href><propstat><prop/></propstat></response></multistatus>"
+					status = 207
+				case r.URL.Path == "/final":
+					if _, _, ok := r.BasicAuth(); !ok {
+						t.Error("同源跳转丢失凭据")
+					}
+				default:
+					status = 302
+					h.Set("Location", origin+"/final")
+				}
+				return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}}
+			list, err := c.List(t.Context())
+			if err != nil || len(list) != 1 || list[0].Name != newest {
+				t.Fatal(list, err)
+			}
+			if _, err = c.Download(t.Context(), newest, filepath.Join(t.TempDir(), "out"), 16); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestProxyDialFailureAndRedirectDoNotShareFallback(t *testing.T) {
 	var directHits atomic.Int32
-	direct := davServer(t, func(w http.ResponseWriter, r *http.Request) { directHits.Add(1); w.WriteHeader(207) })
+	direct := davServer(t, func(w http.ResponseWriter, r *http.Request) {
+		directHits.Add(1)
+		w.WriteHeader(207)
+		fmt.Fprint(w, "<multistatus/>")
+	})
 	deadProxy := httptest.NewServer(http.NotFoundHandler())
 	deadProxy.Close()
 	c := davClient(t, direct.URL, "", "auto", deadProxy.URL)

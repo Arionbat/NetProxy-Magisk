@@ -505,6 +505,9 @@ func TestBackupCommandContract(t *testing.T) {
 		if err = json.Unmarshal(raw, &r); err != nil || r.Schema != 1 || r.Code != tc.code || status != tc.status || r.OK != (status == 0) || strings.Contains(string(raw), secret) {
 			t.Fatalf("备份命令 %s 未满足 schema、退出码或脱敏约定: %s (%d)", tc.args[0], r.Code, status)
 		}
+		if tc.code == "backup.config" && r.Message != "备份设置" || tc.code == "backup.config_saved" && r.Message != "备份设置已保存" {
+			t.Fatalf("%s 返回了意外文案 %q", tc.code, r.Message)
+		}
 		if tc.code == "backup.config" && !strings.Contains(string(raw), `"has_password":true`) {
 			t.Fatal("没有返回密码摘要")
 		}

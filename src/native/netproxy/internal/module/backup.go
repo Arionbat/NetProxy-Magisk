@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,15 +18,18 @@ import (
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/catalog"
 	moduleconfig "github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/config"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/inbound"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/logfile"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/paths"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/provider"
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/subscription"
+	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/worker"
 )
 
 const maxRemoteBackupBytes = 64 << 20
 
 var backupStop = configStop
 var backupStart = StartService
+var backupWake = worker.Wake
 
 type BackupExportResult struct {
 	Path     string          `json:"path,omitempty"`
@@ -86,8 +90,7 @@ func backupConfig(ctx context.Context, o Options, patch *backup.ConfigPatch, sav
 	return cfg, err
 }
 
-func ReadBackupConfig(ctx context.Context, o Options) (public backup.PublicConfig, err error) {
-	defer backupAudit(o, "config", &err)
+func ReadBackupConfig(ctx context.Context, o Options) (backup.PublicConfig, error) {
 	cfg, err := backupConfig(ctx, o, nil, false)
 	return cfg.Public(), err
 }
@@ -118,6 +121,7 @@ func TestBackupWebDAV(ctx context.Context, o Options, patch *backup.ConfigPatch)
 	defer backupAudit(o, "test", &err)
 	client, cfg, err := backupClient(ctx, o, patch)
 	if err == nil {
+		defer client.Close()
 		err = client.Test(ctx)
 	}
 	return cfg.Public(), err
@@ -230,7 +234,28 @@ func packBackup(ctx context.Context, o Options, sections []string, output io.Wri
 
 func ExportBackupFile(ctx context.Context, o Options, sections []string, destination string) (res BackupExportResult, err error) {
 	defer backupAudit(o, "export", &err)
-	if _, err = inspectExportTarget(destination); err != nil {
+	return exportBackupFile(ctx, o, sections, destination)
+}
+
+func inspectBackupExportTarget(destination string) error {
+	if strings.TrimSpace(destination) == "" {
+		return backupError("invalid", "备份输出路径不能为空", 400)
+	}
+	st, err := os.Lstat(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return backupError("invalid", "备份输出目标不是普通文件", 400)
+	}
+	return nil
+}
+
+func exportBackupFile(ctx context.Context, o Options, sections []string, destination string) (res BackupExportResult, err error) {
+	if err = inspectBackupExportTarget(destination); err != nil {
 		return
 	}
 	dir := filepath.Dir(destination)
@@ -292,8 +317,7 @@ func (r backupReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	return r.ReaderAt.ReadAt(p, off)
 }
 
-func PreviewBackupLocal(ctx context.Context, o Options, path string) (pv backup.Preview, err error) {
-	defer backupAudit(o, "preview", &err)
+func PreviewBackupLocal(ctx context.Context, _ Options, path string) (backup.Preview, error) {
 	return PreviewBackupFile(ctx, path)
 }
 
@@ -321,6 +345,7 @@ func backupDownload(ctx context.Context, o Options, name string) (string, func()
 	if err != nil {
 		return "", nil, err
 	}
+	defer c.Close()
 	dir, err := os.MkdirTemp("", "netproxy-backup-download-")
 	if err != nil {
 		return "", nil, err
@@ -335,7 +360,6 @@ func backupDownload(ctx context.Context, o Options, name string) (string, func()
 }
 
 func PreviewBackupRemote(ctx context.Context, o Options, name string) (preview backup.Preview, err error) {
-	defer backupAudit(o, "preview_remote", &err)
 	path, clean, err := backupDownload(ctx, o, name)
 	if err != nil {
 		return
@@ -351,15 +375,15 @@ func RestoreBackupRemote(ctx context.Context, o Options, name string, sections [
 		return
 	}
 	defer clean()
-	return RestoreBackupFile(ctx, o, path, sections)
+	return restoreBackupFile(ctx, o, path, sections)
 }
 
 func ListBackupWebDAV(ctx context.Context, o Options) (snapshots []backup.RemoteSnapshot, err error) {
-	defer backupAudit(o, "list", &err)
 	c, _, err := backupClient(ctx, o, nil)
 	if err != nil {
 		return
 	}
+	defer c.Close()
 	snapshots, err = c.List(ctx)
 	if err == nil && snapshots == nil {
 		snapshots = []backup.RemoteSnapshot{}
@@ -376,6 +400,7 @@ func DeleteBackupWebDAV(ctx context.Context, o Options, name string) (err error)
 	if err != nil {
 		return err
 	}
+	defer c.Close()
 	return c.Delete(ctx, name)
 }
 
@@ -387,6 +412,7 @@ func PushBackupWebDAV(ctx context.Context, o Options, sections []string) (result
 	if err != nil {
 		return
 	}
+	defer client.Close()
 	dir, err := os.MkdirTemp("", "netproxy-backup-push-")
 	if err != nil {
 		return
@@ -394,7 +420,7 @@ func PushBackupWebDAV(ctx context.Context, o Options, sections []string) (result
 	defer os.RemoveAll(dir)
 	result.Filename = backup.SnapshotFilename(time.Now())
 	file := filepath.Join(dir, result.Filename)
-	packed, err := ExportBackupFile(ctx, o, sections, file)
+	packed, err := exportBackupFile(ctx, o, sections, file)
 	if err != nil {
 		return
 	}
@@ -495,15 +521,19 @@ func copyBackupSection(ctx context.Context, section, src, dst string) error {
 	return nil
 }
 
-func validateBackup(ctx context.Context, o Options) error {
+func validateBackup(ctx context.Context, o Options, validateAllInbound bool) error {
 	if _, err := moduleconfig.LoadModule(o.ModuleConfig); err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(o.InboundConfig)
-	if err != nil {
-		return err
-	}
-	if err = inbound.Validate(raw, ""); err != nil {
+	if validateAllInbound {
+		raw, err := os.ReadFile(o.InboundConfig)
+		if err != nil {
+			return err
+		}
+		if err := inbound.Validate(raw, ""); err != nil {
+			return err
+		}
+	} else if _, err := inbound.Load(o.InboundConfig); err != nil {
 		return err
 	}
 	ids, err := backupGroups(o.CatalogRoot)
@@ -524,6 +554,11 @@ func validateBackup(ctx context.Context, o Options) error {
 			return backupError("validation_failed", "Catalog 分组元数据与节点不一致", 422)
 		}
 		if meta.Type == "subscription" {
+			rawURL := strings.TrimSpace(meta.URL)
+			u, err := url.Parse(rawURL)
+			if err != nil || rawURL == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+				return backupError("validation_failed", "订阅元数据缺少有效的 HTTP(S) URL", 422)
+			}
 			if err := subscription.ValidateSettings(meta.UpdateInterval, meta.UpdateViaProxy, meta.Timeout); err != nil {
 				return err
 			}
@@ -645,6 +680,10 @@ func (s *backupSwap) undo() error {
 
 func RestoreBackupFile(ctx context.Context, o Options, path string, sections []string) (result BackupRestoreResult, err error) {
 	defer backupAudit(o, "import", &err)
+	return restoreBackupFile(ctx, o, path, sections)
+}
+
+func restoreBackupFile(ctx context.Context, o Options, path string, sections []string) (result BackupRestoreResult, err error) {
 	f, size, err := openBackup(path)
 	if err != nil {
 		return
@@ -720,9 +759,12 @@ func prepareBackupCandidate(ctx context.Context, o, staged Options, dir string, 
 			return Options{}, backupError("validation_failed", "无法构造完整候选配置树", 422)
 		}
 	}
-	if err := validateBackup(ctx, candidate); err != nil {
+	if err := validateBackup(ctx, candidate, slices.Contains(sections, backup.SectionInbound)); err != nil {
 		if ctx.Err() != nil {
 			return Options{}, ctx.Err()
+		}
+		if cause := logfile.RedactMessage(err.Error()); cause != "" {
+			return Options{}, &backup.Error{Code: "backup.validation_failed", Message: "候选配置未通过预检: " + cause, Data: map[string]any{"cause": cause}, HTTPStatus: 422}
 		}
 		return Options{}, backupError("validation_failed", "候选配置未通过分项或 sing-box 预检", 422)
 	}
@@ -787,15 +829,39 @@ func (tx *backupRestoreTransaction) prepare(ctx context.Context, o, candidate Op
 	return nil
 }
 
+func recordBackupCleanupFailed(o Options) error {
+	dir := configTransactionPath(o)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tx := configApplyTransaction{
+		journalPath: filepath.Join(dir, "journal.json"),
+		journal: configApplyJournal{
+			Version: 2, Phase: "cleanup_failed", Action: "switch",
+			WasRunning: false, KeepStopped: true, BootID: currentBootID(),
+			Static: []configFileSnapshot{}, Runtime: []configFileSnapshot{},
+		},
+	}
+	return tx.writeJournal()
+}
+
 func (tx *backupRestoreTransaction) apply(ctx context.Context, o Options, result BackupRestoreResult) (BackupRestoreResult, error) {
 	err := ctx.Err()
 	if err != nil {
 		return result, err
 	}
+	fail := func(code, msg string) error {
+		return &backup.Error{Code: "backup." + code, Message: msg, Data: result, HTTPStatus: 500}
+	}
+	cleanupUnconfirmed := func() error { return fail("cleanup_unconfirmed", "服务清理未确认，请重启设备后重试") }
 	result.WasRunning = configProcessRunning(o.SingBoxPath)
 	if result.WasRunning {
 		if err = backupStop(ctx, o); err != nil {
-			return result, err
+			if errors.Is(err, ErrForcedTermination) {
+				_ = recordBackupCleanupFailed(o)
+				return result, cleanupUnconfirmed()
+			}
+			return result, fail("restore_failed", "恢复前停止服务失败")
 		}
 	}
 	for _, swap := range tx.swaps {
@@ -805,21 +871,24 @@ func (tx *backupRestoreTransaction) apply(ctx context.Context, o Options, result
 	}
 	if err == nil {
 		tx.unlockCatalog()
-		if !result.WasRunning {
-			return result, nil
+		if result.WasRunning {
+			err = backupStart(ctx, o)
+			result.Restarted = err == nil
 		}
-		if err = backupStart(ctx, o); err == nil {
-			result.Restarted = true
+		if err == nil {
+			if slices.Contains(result.Sections, backup.SectionModule) || slices.Contains(result.Sections, backup.SectionCatalog) {
+				_ = backupWake(workerOptions(o))
+			}
 			return result, nil
 		}
 	}
 	// 用户超时也不能跳过回滚。启动新服务前已释放 Catalog，收尾须按相同顺序重新加锁。
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
-	fail := func(code, msg string) error { e := backupError(code, msg, 500); e.Data = result; return e }
-	if errors.Is(err, ErrForcedTermination) {
-		tx.keepRollback = true
-		return result, fail("cleanup_unconfirmed", "服务清理未确认，已保留回滚副本")
+	forced := errors.Is(err, ErrForcedTermination)
+	if forced {
+		// 清理未确认仍须还原静态文件，但不能在本次开机内再拉起核心。
+		_ = recordBackupCleanupFailed(o)
 	}
 	if tx.releaseCatalog == nil {
 		tx.releaseCatalog, err = lockBackupCatalog(finish, o.CatalogRoot, tx.groups)
@@ -838,8 +907,15 @@ func (tx *backupRestoreTransaction) apply(ctx context.Context, o Options, result
 	}
 	result.RolledBack = true
 	tx.unlockCatalog()
+	if forced {
+		return result, cleanupUnconfirmed()
+	}
 	if result.WasRunning {
 		if err = backupStart(finish, o); err != nil {
+			if errors.Is(err, ErrForcedTermination) {
+				_ = recordBackupCleanupFailed(o)
+				return result, cleanupUnconfirmed()
+			}
 			return result, fail("restart_failed", "已回滚配置，但原服务启动失败")
 		}
 		result.Restarted = true
