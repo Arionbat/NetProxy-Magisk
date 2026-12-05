@@ -40,6 +40,7 @@ import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -106,12 +107,39 @@ internal class LocalHttpTransport internal constructor(
         val credentials = connect()
         val timeout = when {
             path == "/android/apps" -> 60_000L
+            method == "GET" && path == "/backup/config" -> 45_000L
+            path == "/backup/test" -> 105_000L
+            path == "/backup/remote/list" || (method == "DELETE" && path.startsWith("/backup/remote/")) -> 75_000L
+            path == "/backup/preview" || path == "/backup/import" ||
+                path == "/backup/remote/push" || path == "/backup/remote/pull" -> 195_000L
             !mutation -> 30_000L
             path.startsWith("/subscriptions") -> 615_000L
             else -> 135_000L
         }
         val request = requestBuilder(credentials, path, query)
             .method(method, body?.toString()?.toRequestBody(JSON_MEDIA_TYPE)).build()
+        return execute(pinned(credentials.certificate_sha256), request, credentials, timeout) { response ->
+            decode(response.code, LimitedInputStream(response.body.byteStream(), RESPONSE_LIMIT))
+        }
+    }
+
+    override suspend fun <T> upload(
+        method: String,
+        path: String,
+        mediaType: String,
+        body: ByteArray,
+        query: Map<String, String>,
+        mutation: Boolean,
+        decode: (Int, InputStream) -> T,
+    ): T {
+        val credentials = connect()
+        val timeout = when {
+            path == "/backup/preview" || path == "/backup/import" -> 195_000L
+            !mutation -> 30_000L
+            else -> 135_000L
+        }
+        val request = requestBuilder(credentials, path, query)
+            .method(method, body.toRequestBody(mediaType.toMediaType())).build()
         return execute(pinned(credentials.certificate_sha256), request, credentials, timeout) { response ->
             decode(response.code, LimitedInputStream(response.body.byteStream(), RESPONSE_LIMIT))
         }
@@ -127,13 +155,27 @@ internal class LocalHttpTransport internal constructor(
         }
     }
 
-    override suspend fun download(path: String, query: Map<String, String>, destination: File) {
+    override suspend fun download(path: String, query: Map<String, String>, destination: File) =
+        download(path, query, destination, "application/gzip")
+
+    override suspend fun download(
+        path: String,
+        query: Map<String, String>,
+        destination: File,
+        expectedContentType: String,
+    ) {
+        val timeout = if (path == "/backup/export") 195_000L else 150_000L
+        val failureMessage = if (path == "/backup/export") "备份导出失败" else "诊断包下载失败"
+        val discardDestination = AtomicBoolean()
         try {
             val credentials = connect()
             execute(pinned(credentials.certificate_sha256), requestBuilder(credentials, path, query).build(),
-                credentials, 150_000) { response ->
-                if (!response.isSuccessful) fail(response, "api.download_failed", "诊断包下载失败")
-                require(response.body.contentType()?.toString() == "application/gzip")
+                credentials, timeout) { response ->
+                if (!response.isSuccessful) fail(response, "api.download_failed", failureMessage)
+                val media = response.body.contentType()
+                require(media != null && "${media.type}/${media.subtype}".equals(expectedContentType, ignoreCase = true)) {
+                    failureMessage
+                }
                 try {
                     val length = response.body.contentLength()
                     require(length <= DIAGNOSTIC_LIMIT)
@@ -142,12 +184,15 @@ internal class LocalHttpTransport internal constructor(
                     }
                     require(count > 0 && (length < 0 || count == length))
                 } catch (error: Throwable) {
-                    // 取消可能先唤醒调用方，正文线程须在关闭文件后再次清理部分下载。
                     destination.delete()
                     throw error
+                } finally {
+                    // 取消可能先唤醒调用方并删除文件，正文线程不能留下随后创建的文件。
+                    if (discardDestination.get()) destination.delete()
                 }
             }
         } catch (error: Throwable) {
+            discardDestination.set(true)
             destination.delete()
             throw error
         }

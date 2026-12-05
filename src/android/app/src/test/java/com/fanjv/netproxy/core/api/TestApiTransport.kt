@@ -19,6 +19,15 @@ internal data class ApiTestRequest(val method: String, val path: String, val bod
     }
 }
 
+internal data class ApiTestUploadRequest(
+    val method: String,
+    val path: String,
+    val mediaType: String,
+    val body: ByteArray,
+    val query: Map<String, String>,
+    val mutation: Boolean,
+)
+
 internal abstract class TestApiTransport : ModuleApiTransport {
     override suspend fun reconnect(address: String): Unit = error("Unexpected reconnect")
     final override suspend fun <T> request(method: String, path: String, body: JsonObject?, query: Map<String, String>, mutation: Boolean,
@@ -28,6 +37,23 @@ internal abstract class TestApiTransport : ModuleApiTransport {
     }
     abstract suspend fun respond(request: ApiTestRequest): ModuleHttpResponse
     override suspend fun download(path: String, query: Map<String, String>, destination: File): Unit = error("Unexpected download")
+    override suspend fun download(path: String, query: Map<String, String>, destination: File, expectedContentType: String) =
+        download(path, query, destination)
+
+    final override suspend fun <T> upload(
+        method: String,
+        path: String,
+        mediaType: String,
+        body: ByteArray,
+        query: Map<String, String>,
+        mutation: Boolean,
+        decode: (Int, InputStream) -> T,
+    ): T {
+        val response = respondUpload(ApiTestUploadRequest(method, path, mediaType, body, query, mutation))
+        return response.content.byteInputStream().use { decode(response.status, it) }
+    }
+
+    open suspend fun respondUpload(request: ApiTestUploadRequest): ModuleHttpResponse = error("非预期上传")
     override suspend fun image(path: String): ByteArray = error("Unexpected image")
     override suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit): Unit = kotlinx.coroutines.awaitCancellation()
 }

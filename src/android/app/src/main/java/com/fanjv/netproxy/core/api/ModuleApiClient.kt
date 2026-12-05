@@ -24,6 +24,18 @@ internal interface ModuleApiTransport {
     suspend fun <T> request(method: String, path: String, body: JsonObject?, query: Map<String, String>, mutation: Boolean,
         decode: (Int, InputStream) -> T): T
     suspend fun download(path: String, query: Map<String, String>, destination: File)
+    suspend fun download(path: String, query: Map<String, String>, destination: File, expectedContentType: String) {
+        download(path, query, destination)
+    }
+    suspend fun <T> upload(
+        method: String,
+        path: String,
+        mediaType: String,
+        body: ByteArray,
+        query: Map<String, String>,
+        mutation: Boolean,
+        decode: (Int, InputStream) -> T,
+    ): T
     suspend fun image(path: String): ByteArray
     suspend fun watch(topics: Set<String>, consume: suspend (ModuleEvent) -> Unit)
 }
@@ -101,6 +113,26 @@ internal class ModuleApiClient(
     suspend fun <T> read(path: String, query: Map<String, String>, serializer: kotlinx.serialization.KSerializer<T>): T =
         request("GET", path, query = query) { status, input -> codec.decode(status, input, serializer) }
     suspend fun download(path: String, query: Map<String, String>, destination: File) = transport.download(path, query, destination)
+    suspend fun download(path: String, query: Map<String, String>, destination: File, expectedContentType: String) =
+        transport.download(path, query, destination, expectedContentType)
+
+    suspend fun upload(
+        path: String,
+        mediaType: String,
+        body: ByteArray,
+        mutation: Boolean = true,
+        query: Map<String, String> = emptyMap(),
+    ): ModuleApiResponse {
+        currentCoroutineContext().ensureActive()
+        val response = withContext(if (mutation) NonCancellable + Dispatchers.IO else Dispatchers.IO) {
+            transport.upload("POST", path, mediaType, body, query, mutation) { status, input ->
+                codec.decode(status, input)
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        return response
+    }
+
     suspend fun image(path: String) = transport.image(path)
 
     private suspend fun request(method: String, path: String, body: JsonObject? = null,

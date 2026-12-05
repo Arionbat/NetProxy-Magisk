@@ -92,6 +92,62 @@ class ModuleApiClientTest {
         withTimeout(5_000) { read.cancelAndJoin() }
     }
 
+    @Test fun acceptedUploadFinishesButPreviewUploadCancels() = runBlocking {
+        withTimeout(5_000) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val completed = CompletableDeferred<Unit>()
+            val previewEntered = CompletableDeferred<Unit>()
+            val previewCancelled = CompletableDeferred<Unit>()
+            val client = ModuleApiClient(object : TestApiTransport() {
+                override suspend fun respond(request: ApiTestRequest) = error("不应发送 JSON 请求")
+                override suspend fun respondUpload(request: ApiTestUploadRequest): ModuleHttpResponse {
+                    if (request.mutation) {
+                        entered.complete(Unit)
+                        release.await()
+                        completed.complete(Unit)
+                        return apiSuccess("{}", "backup.imported")
+                    }
+                    previewEntered.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        previewCancelled.complete(Unit)
+                    }
+                }
+            })
+            val write = launch { client.upload("/backup/import", "application/zip", byteArrayOf(1)) }
+            try {
+                entered.await()
+                write.cancel()
+            } finally {
+                release.complete(Unit)
+            }
+            write.join()
+            completed.await()
+
+            val preview = launch { client.upload("/backup/preview", "application/zip", byteArrayOf(1), mutation = false) }
+            previewEntered.await()
+            preview.cancelAndJoin()
+            previewCancelled.await()
+        }
+    }
+
+    @Test fun downloadForwardsTheExpectedZipMediaType() = runBlocking {
+        val target = java.io.File("unused.zip")
+        val sections = mapOf("sections" to "rules,catalog")
+        val client = ModuleApiClient(object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest) = error("不应发送 JSON 请求")
+            override suspend fun download(path: String, query: Map<String, String>, destination: java.io.File, expectedContentType: String) {
+                assertEquals("/backup/export", path)
+                assertEquals(sections, query)
+                assertEquals(target, destination)
+                assertEquals("application/zip", expectedContentType)
+            }
+        })
+        client.download("/backup/export", sections, target, expectedContentType = "application/zip")
+    }
+
     @Test fun consumersShareOneStreamAndLastConsumerClosesIt() = runBlocking {
         val active = AtomicInteger()
         val peak = AtomicInteger()

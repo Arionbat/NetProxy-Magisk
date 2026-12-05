@@ -16,6 +16,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.Protocol
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -557,6 +558,54 @@ class LocalHttpTransportTest {
             assertFalse(destination.exists())
             assertNotNull(store.read())
         } finally { destination.delete() }
+    }
+
+    @Test fun backupZipDownloadChecksMediaTypeAndRemovesRejectedFile() = runBlocking {
+        val parent = File("build/tmp").apply { mkdirs() }.toPath()
+        val destination = Files.createTempFile(parent, "transport-backup-", ".zip").toFile()
+        val zip = byteArrayOf(0x50, 0x4b, 0x03, 0x04, 0, -1)
+        try {
+            server.enqueue(MockResponse.Builder().addHeader("Content-Type", "application/zip; name=backup")
+                .body(Buffer().write(zip)).build())
+            transport.download("/backup/export", mapOf("sections" to "rules,catalog"), destination, "application/zip")
+            assertArrayEquals(zip, destination.readBytes())
+            val request = recorded()
+            assertEquals("GET", request.method)
+            assertEquals("/api/v1/backup/export", request.url.encodedPath)
+            assertEquals("rules,catalog", request.url.queryParameter("sections"))
+
+            server.enqueue(MockResponse.Builder().addHeader("Content-Type", "application/gzip")
+                .body(Buffer().write(zip)).build())
+            assertTrue(runCatching {
+                transport.download("/backup/export", emptyMap(), destination, "application/zip")
+            }.exceptionOrNull() is IllegalArgumentException)
+            assertFalse(destination.exists())
+        } finally {
+            destination.delete()
+        }
+    }
+
+    @Test fun backupZipUploadSendsExactBytesAndDoesNotResendUnauthorizedRequest() = runBlocking {
+        val zip = byteArrayOf(0x50, 0x4b, 0x03, 0x04, 0, -1)
+        val success = apiSuccess("""{"files":3}""", "backup.previewed")
+        val denial = """{"schema":1,"ok":false,"code":"api.unauthorized","message":"鉴权失败","data":{}}"""
+        server.enqueue(MockResponse.Builder().addHeader("Content-Type", "application/json").body(success.content).build())
+        server.enqueue(MockResponse.Builder().code(401).addHeader("Content-Type", "application/json").body(denial).build())
+        val client = ModuleApiClient(transport)
+        assertEquals("backup.previewed", client.upload("/backup/preview", "application/zip", zip, mutation = false).code)
+        val request = recorded()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/backup/preview", request.url.encodedPath)
+        assertEquals("application/zip", request.headers["Content-Type"])
+        assertEquals("Bearer ${credentials.secret}", request.headers["Authorization"])
+        assertArrayEquals(zip, requireNotNull(request.body).toByteArray())
+
+        val error = runCatching { client.upload("/backup/preview", "application/zip", zip, mutation = false) }.exceptionOrNull()
+        assertEquals("api.unauthorized", (error as ModuleApiException).resultCode)
+        assertNull(store.read())
+        recorded()
+        assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
+        assertEquals(2, server.requestCount)
     }
 
     @Test fun sseCancellationDoesNotInterruptPooledShortRequests() = runBlocking {
