@@ -28,8 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,7 +79,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 
 @Composable
 internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netProxyViewModel()) {
@@ -376,8 +375,7 @@ internal fun BackupSupportingText(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun backupDate(value: String): String {
-    val locales = LocalConfiguration.current.locales
-    val locale = if (locales.isEmpty) Locale.getDefault() else locales[0]
+    val locale = LocalLocale.current.platformLocale
     return runCatching {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(locale).withZone(ZoneId.systemDefault()).format(Instant.parse(value))
