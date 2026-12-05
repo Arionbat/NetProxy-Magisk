@@ -32,7 +32,7 @@ su -c '/data/adb/modules/netproxy/netproxyctl help'
 
 ```text
 service  catalog  node  sub  mode
-network  app      ebpf  config  logs  api
+network  app      ebpf  config  logs  api  backup
 ```
 
 以设备上当前二进制的 `help` 输出为权威清单。
@@ -161,3 +161,38 @@ su -c '/data/adb/modules/netproxy/netproxyctl config apply --revision <读到的
 ```
 
 版本不一致返回 `config.conflict`，不保存；成功响应包含新的 `revision`。分区版本只跟踪该分区，整份配置版本跟踪整个文件。省略 `--revision` 表示主动覆盖所选目标，但分区写入仍不会覆盖其他字段。
+
+## 备份与恢复
+
+读取或保存 WebDAV 设置，并测试连接：
+
+```sh
+su -c '/data/adb/modules/netproxy/netproxyctl backup config'
+su -c '/data/adb/modules/netproxy/netproxyctl backup config --url https://example.com/dav --dir netproxy --user backup --password-file /data/adb/webdav-password --proxy-mode auto --max-snapshots 10'
+su -c '/data/adb/modules/netproxy/netproxyctl backup config --clear-password'
+su -c '/data/adb/modules/netproxy/netproxyctl backup test'
+```
+
+`--max-snapshots` 的范围是 `0–10`，`0` 表示不限制保留数量。优先使用仅 Root 可读的 `--password-file`，不要用 `--password` 将密码暴露在 `/proc/<pid>/cmdline` 中。`config/backup.json` 不包含在备份归档中，恢复不会覆盖 WebDAV 设置。
+
+导出、预览和恢复本地 `.zip`：
+
+```sh
+su -c '/data/adb/modules/netproxy/netproxyctl backup export --sections singbox_config,rules,inbound,module,catalog /sdcard/Download/netproxy-backup.zip'
+su -c '/data/adb/modules/netproxy/netproxyctl backup preview /sdcard/Download/netproxy-backup.zip'
+su -c '/data/adb/modules/netproxy/netproxyctl backup import --sections catalog /sdcard/Download/netproxy-backup.zip'
+```
+
+列出、上传、预览、恢复和删除 WebDAV 快照（文件名以 `backup list` 输出为准）：
+
+```sh
+su -c '/data/adb/modules/netproxy/netproxyctl backup list'
+su -c '/data/adb/modules/netproxy/netproxyctl backup push --sections catalog'
+su -c '/data/adb/modules/netproxy/netproxyctl backup preview --remote netproxy-backup-20260101-120000.zip'
+su -c '/data/adb/modules/netproxy/netproxyctl backup pull --sections catalog netproxy-backup-20260101-120000.zip'
+su -c '/data/adb/modules/netproxy/netproxyctl backup delete netproxy-backup-20260101-120000.zip'
+```
+
+`export`、`import`、`push`、`pull` 均可省略 `--sections`。指定时用逗号分隔，可选 `singbox_config,rules,inbound,module,catalog`。备份是未加密的 ZIP，请妥善保管。
+
+`import` 和 `pull` 不会交互确认；请先用 `preview` 核对内容，再执行恢复。恢复在锁内构造并校验完整候选配置，`sing-box check` 通过后才停服并原子替换；预检失败不改动现有配置，应用失败则回滚。正常收尾时仅重启原先运行的服务；若服务清理未确认，请重启设备后再试。

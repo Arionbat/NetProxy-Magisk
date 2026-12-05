@@ -15,6 +15,8 @@ import (
 	"github.com/Fanju6/NetProxy-Magisk/src/native/netproxy/internal/provider"
 )
 
+const MaxWebDAVSnapshots = 10
+
 type Config struct {
 	WebDAV WebDAVConfig `json:"webdav"`
 }
@@ -112,8 +114,8 @@ func NormalizeAndValidate(cfg Config) (Config, error) {
 	if w.ProxyMode != "auto" && w.ProxyMode != "always" && w.ProxyMode != "never" {
 		return Config{}, configInvalid("代理模式必须为 auto、always 或 never")
 	}
-	if w.MaxSnapshots < 0 || w.MaxSnapshots > 100 {
-		return Config{}, configInvalid("快照保留数必须为 0 至 100")
+	if w.MaxSnapshots < 0 || w.MaxSnapshots > MaxWebDAVSnapshots {
+		return Config{}, configInvalid("快照保留数必须为 0 至 10")
 	}
 	w.URL = strings.TrimSpace(w.URL)
 	if w.URL != "" {

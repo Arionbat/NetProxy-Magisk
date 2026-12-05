@@ -53,6 +53,21 @@ func TestConfigRoundTrip(t *testing.T) {
 	wantCode(t, err, "backup.config_invalid")
 }
 
+func TestConfigMaxSnapshotsBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"webdav":{"max_snapshots":0}}`, 0},
+		{`{"webdav":{"max_snapshots":10}}`, 10},
+	} {
+		cfg, err := ParseConfig([]byte(tc.body))
+		if err != nil || cfg.WebDAV.MaxSnapshots != tc.want {
+			t.Fatalf("max_snapshots = %d，错误 = %v，期望 %d 且无错误", cfg.WebDAV.MaxSnapshots, err, tc.want)
+		}
+	}
+}
+
 func TestRejectInvalidConfig(t *testing.T) {
 	for _, body := range []string{
 		`null`,
@@ -68,7 +83,7 @@ func TestRejectInvalidConfig(t *testing.T) {
 		`{"webdav":{"directory":"a/../b"}}`,
 		`{"webdav":{"username":"a\rb"}}`,
 		`{"webdav":{"password":"a\u0000b"}}`,
-		`{"webdav":{"max_snapshots":101}}`,
+		`{"webdav":{"max_snapshots":11}}`,
 		`{"webdav":{"max_snapshots":-1}}`,
 	} {
 		_, err := ParseConfig([]byte(body))
