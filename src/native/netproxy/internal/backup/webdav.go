@@ -414,9 +414,16 @@ func (c *WebDAVClient) List(ctx context.Context) ([]RemoteSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer drainAndClose(resp)
 	list := []RemoteSnapshot{}
-	if resp.StatusCode == 404 && c.cfg.Directory != "" {
+	if resp.StatusCode == http.StatusConflict && c.cfg.Directory != "" {
+		drainAndClose(resp)
+		if probeErr := c.probe(ctx, ""); probeErr != nil {
+			return nil, probeErr
+		}
+		return list, nil
+	}
+	defer drainAndClose(resp)
+	if resp.StatusCode == http.StatusNotFound && c.cfg.Directory != "" {
 		return list, nil
 	}
 	if resp.StatusCode != 207 && resp.StatusCode != 200 {

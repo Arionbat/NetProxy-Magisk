@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -183,6 +184,68 @@ func TestWebDAVProbeAndEnsure(t *testing.T) {
 	}
 	if !slices.Equal(calls, []string{"PROPFIND /base/a/b/", "PROPFIND /base/", "MKCOL /base/a/", "PROPFIND /base/a/", "MKCOL /base/a/b/", "PROPFIND /base/"}) {
 		t.Fatal(calls)
+	}
+}
+
+func TestWebDAVListMissingDirectory(t *testing.T) {
+	const directory = "netproxy/phone1"
+	for _, tc := range []struct {
+		name, directory, wantCode                 string
+		listStatus, probeStatus, wantRemoteStatus int
+	}{
+		{name: "subdir conflict", directory: directory, listStatus: http.StatusConflict, probeStatus: http.StatusMultiStatus},
+		{name: "root auth failure", directory: directory, listStatus: http.StatusConflict, probeStatus: http.StatusUnauthorized, wantCode: "backup.webdav_auth_failed"},
+		{name: "root HTML error", directory: directory, listStatus: http.StatusConflict, probeStatus: http.StatusOK, wantCode: "backup.webdav_failed"},
+		{name: "root conflict", listStatus: http.StatusConflict, wantCode: "backup.webdav_failed", wantRemoteStatus: http.StatusConflict},
+		{name: "subdir not found", directory: directory, listStatus: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const root = "/base/"
+			listPath := root
+			if tc.directory != "" {
+				listPath += tc.directory + "/"
+			}
+			requests := []string{"PROPFIND " + listPath + " 1"}
+			statuses := []int{tc.listStatus}
+			if tc.probeStatus != 0 {
+				requests = append(requests, "PROPFIND "+root+" 0")
+				statuses = append(statuses, tc.probeStatus)
+			}
+			var hits atomic.Int32
+			server := davServer(t, func(w http.ResponseWriter, r *http.Request) {
+				i := int(hits.Add(1)) - 1
+				if got := r.Method + " " + r.URL.Path + " " + r.Header.Get("Depth"); i >= len(requests) || got != requests[i] {
+					t.Errorf("意外的第 %d 次请求：%s", i+1, got)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				status := statuses[i]
+				if status == http.StatusOK {
+					w.Header().Set("Content-Type", "text/html")
+				}
+				w.WriteHeader(status)
+				switch status {
+				case http.StatusMultiStatus:
+					fmt.Fprint(w, `<multistatus xmlns="DAV:"><response><href>/base/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`)
+				case http.StatusOK:
+					fmt.Fprint(w, `<html>Not a WebDAV endpoint</html>`)
+				}
+			})
+			c := davClient(t, server.URL+root, tc.directory, "never", "")
+			list, err := c.List(t.Context())
+			if tc.wantCode == "" {
+				if err != nil || list == nil || len(list) != 0 {
+					t.Errorf("List = %#v, %v，期望非 nil 空列表且无错误", list, err)
+				}
+			} else if e, ok := errors.AsType[*Error](err); !ok || e.Code != tc.wantCode || e.HTTPStatus != http.StatusBadGateway || list != nil {
+				t.Errorf("List = %#v, %#v，期望 nil 列表和 %s (502)", list, err, tc.wantCode)
+			} else if data, _ := e.Data.(map[string]int); data["remote_status"] != tc.wantRemoteStatus {
+				t.Errorf("List 错误数据 = %#v，期望 remote_status 为 %d", e.Data, tc.wantRemoteStatus)
+			}
+			if got := int(hits.Load()); got != len(requests) {
+				t.Errorf("请求次数 = %d，期望 %d", got, len(requests))
+			}
+		})
 	}
 }
 
