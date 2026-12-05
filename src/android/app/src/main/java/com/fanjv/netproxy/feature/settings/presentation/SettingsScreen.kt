@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContactPage
 import androidx.compose.material.icons.rounded.Memory
@@ -175,6 +176,21 @@ internal fun SettingsScreen(
                                 checked = settings.autoStartEnabled,
                                 enabled = settings.hasLoaded,
                                 onCheckedChange = { viewModel.setAutoStartEnabled(it) }
+                            )
+                        })
+                        add(CardItem("backup") {
+                            ArrowPreference(
+                                title = stringResource(R.string.backup_restore),
+                                summary = stringResource(R.string.backup_restore_summary),
+                                startAction = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Backup,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        tint = colorScheme.onBackground
+                                    )
+                                },
+                                onClick = { navigator.push(Route.BackupRestore) }
                             )
                         })
                         add(CardItem("theme") {

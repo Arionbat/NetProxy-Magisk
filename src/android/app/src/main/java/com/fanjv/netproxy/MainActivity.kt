@@ -65,6 +65,7 @@ import com.fanjv.netproxy.feature.catalog.presentation.subscriptions.Subscriptio
 import com.fanjv.netproxy.feature.dashboard.presentation.CatalogDashboardScreen
 import com.fanjv.netproxy.feature.dashboard.presentation.CatalogDashboardViewModel
 import com.fanjv.netproxy.feature.kernel.presentation.SingBoxJsonEditScreen
+import com.fanjv.netproxy.feature.backup.presentation.BackupScreen
 import com.fanjv.netproxy.feature.kernel.presentation.SingBoxKernelSettingsScreen
 import com.fanjv.netproxy.feature.logs.presentation.LogsScreen
 import com.fanjv.netproxy.feature.inbound.presentation.InboundSettingsScreen
@@ -86,6 +87,7 @@ import com.fanjv.netproxy.navigation.Route.Main
 import com.fanjv.netproxy.navigation.Route.NodeEdit
 import com.fanjv.netproxy.navigation.Route.PolicyGroupEdit
 import com.fanjv.netproxy.navigation.Route.InboundSettings
+import com.fanjv.netproxy.navigation.Route.BackupRestore
 import com.fanjv.netproxy.navigation.Route.NetworkMatching
 import com.fanjv.netproxy.navigation.Route.RoutingRules
 import com.fanjv.netproxy.navigation.Route.SubscriptionDetails
@@ -232,6 +234,11 @@ internal fun NetProxyApp(themeViewModel: ThemeViewModel) {
                             onBack = { navigator.pop() },
                             bottomPadding = 0.dp
                         )
+                    }
+                }
+                entry<BackupRestore> {
+                    ModulePage(R.string.backup_restore, R.string.backup_read_failed, { navigator.pop() }) {
+                        BackupScreen(onBack = { navigator.pop() })
                     }
                 }
                 entry<NetworkMatching> {

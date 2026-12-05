@@ -10,6 +10,8 @@ import com.fanjv.netproxy.core.module.ServiceRepository
 import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.feature.apps.data.AppPackageRepository
 import com.fanjv.netproxy.feature.apps.data.AppPolicyRepository
+import com.fanjv.netproxy.feature.backup.data.BackupFileStore
+import com.fanjv.netproxy.feature.backup.data.BackupRepository
 import com.fanjv.netproxy.feature.catalog.data.NodeImportStore
 import com.fanjv.netproxy.feature.catalog.data.NodeRepository
 import com.fanjv.netproxy.feature.catalog.data.SubscriptionRepository
@@ -26,6 +28,8 @@ internal class AppContainer(context: Context) {
     private val apiClient = ModuleApiClient(appContext)
     val configurationWrites = ConfigurationWrites(reportFailure = { reportConfigurationSaveFailure(it.userMessage()) })
 
+    val backupRepository = BackupRepository(apiClient, appContext)
+    val backupFileStore = BackupFileStore(appContext)
     val serviceRepository = ServiceRepository(apiClient)
     val nodeRepository = NodeRepository(apiClient)
     val subscriptionRepository = SubscriptionRepository(apiClient)

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fanjv.netproxy.NetProxyApplication
 import com.fanjv.netproxy.core.module.ModuleAccessViewModel
 import com.fanjv.netproxy.feature.apps.presentation.AppsViewModel
+import com.fanjv.netproxy.feature.backup.presentation.BackupViewModel
 import com.fanjv.netproxy.feature.catalog.presentation.nodes.CatalogNodesViewModel
 import com.fanjv.netproxy.feature.catalog.presentation.subscriptions.SubscriptionDetailsViewModel
 import com.fanjv.netproxy.feature.catalog.presentation.subscriptions.SubscriptionEditorViewModel
@@ -78,6 +79,7 @@ internal class NetProxyViewModelFactory(
                 container.inboundRepository
             )
 
+            BackupViewModel::class.java -> BackupViewModel(container.backupRepository)
             LogsViewModel::class.java -> LogsViewModel(container.logRepository)
             ThemeViewModel::class.java -> ThemeViewModel(container.themeManager)
             else -> error("不支持的 ViewModel: ${modelClass.name}")

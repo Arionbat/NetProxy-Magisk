@@ -481,6 +481,7 @@ private fun nativeComponentLabel(component: String): String =
         "config" -> stringResource(R.string.log_component_config)
         "network" -> stringResource(R.string.log_component_network)
         "module" -> stringResource(R.string.log_component_module)
+        "backup" -> stringResource(R.string.log_component_backup)
         else -> component
     }
 
@@ -512,6 +513,13 @@ private fun nativeEventLabel(event: String): String =
         "config.apply" -> stringResource(R.string.log_event_config_apply)
         "config.rollback" -> stringResource(R.string.log_event_config_rollback)
         "config.validate" -> stringResource(R.string.log_event_config_validate)
+        "backup.config_saved" -> stringResource(R.string.log_event_backup_config_saved)
+        "backup.test" -> stringResource(R.string.log_event_backup_test)
+        "backup.export" -> stringResource(R.string.log_event_backup_export)
+        "backup.import" -> stringResource(R.string.log_event_backup_import)
+        "backup.push" -> stringResource(R.string.log_event_backup_push)
+        "backup.pull" -> stringResource(R.string.log_event_backup_pull)
+        "backup.delete" -> stringResource(R.string.log_event_backup_delete)
         "module.boot" -> stringResource(R.string.log_event_boot)
         "module.update" -> stringResource(R.string.log_event_module_update)
         else -> event
