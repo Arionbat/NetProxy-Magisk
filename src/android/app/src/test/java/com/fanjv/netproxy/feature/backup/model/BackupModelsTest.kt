@@ -1,6 +1,7 @@
 package com.fanjv.netproxy.feature.backup.model
 
 import com.fanjv.netproxy.feature.backup.data.BackupFileStore
+import com.fanjv.netproxy.feature.backup.data.LocalBackupArchive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -95,6 +96,9 @@ class BackupModelsTest {
         val saved = PublicWebDavConfig("https://dav.example.com", "a/b", "demo", hasPassword = true, maxSnapshots = 3)
         val same = WebDavDraft.fromConfig(saved).copy(url = " ${saved.url} ", directory = "a/./b", maxSnapshotsText = " 3 ")
         assertFalse(same.hasUnsavedChanges(saved))
+        assertFalse(same.copy(url = "${saved.url}/dav///").hasUnsavedChanges(saved.copy(url = "${saved.url}/dav")))
+        assertFalse(same.copy(url = "${saved.url}///").hasUnsavedChanges(saved.copy(url = "${saved.url}/")))
+        assertTrue(same.copy(url = "${saved.url}/").hasUnsavedChanges(saved))
         assertTrue(same.copy(url = "").hasUnsavedChanges(saved))
         assertTrue(same.copy(directory = "b").hasUnsavedChanges(saved))
         assertTrue(same.copy(username = "Demo").hasUnsavedChanges(saved))
@@ -103,6 +107,18 @@ class BackupModelsTest {
         assertTrue(same.withPasswordInput("fake").hasUnsavedChanges(saved))
         assertTrue(same.withClearPassword(true).hasUnsavedChanges(saved))
         assertFalse(same.withClearPassword(true).hasUnsavedChanges(saved.copy(hasPassword = false)))
+    }
+
+    @Test fun localBackupArchiveComparesContentsAndDoesNotPrintThem() {
+        val bytes = byteArrayOf(80, 75, 3, 4)
+        val archive = LocalBackupArchive(bytes, "fixture.zip")
+        val same = LocalBackupArchive(bytes.copyOf(), "fixture.zip")
+
+        assertEquals(archive, same)
+        assertEquals(archive.hashCode(), same.hashCode())
+        assertNotEquals(archive, same.copy(bytes = byteArrayOf(80, 75, 3, 5)))
+        assertNotEquals(archive, same.copy(displayName = "other.zip"))
+        assertEquals("LocalBackupArchive(size=4)", archive.toString())
     }
 
     @Test fun wireModelsDecodeSnakeCaseAndOptionalFields() {

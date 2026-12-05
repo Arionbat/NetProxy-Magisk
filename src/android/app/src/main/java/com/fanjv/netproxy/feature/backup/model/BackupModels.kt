@@ -194,7 +194,8 @@ internal data class WebDavDraft(
     }
 
     fun hasUnsavedChanges(saved: PublicWebDavConfig): Boolean =
-        url.trim() != saved.url.trim() || normalizedDirectory() != saved.directory || username != saved.username ||
+        normalizedUrl() != WebDavDraft(url = saved.url).normalizedUrl() ||
+            normalizedDirectory() != saved.directory || username != saved.username ||
             proxyMode != saved.proxyModeEnum || parseMaxSnapshots() != saved.maxSnapshots ||
             passwordInput.isNotEmpty() || (clearPassword && saved.hasPassword)
 

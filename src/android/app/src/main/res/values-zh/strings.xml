@@ -5,7 +5,8 @@
     <string name="log_event_backup_export">导出备份</string>
     <string name="log_event_backup_import">导入备份</string>
     <string name="log_event_backup_push">上传备份</string>
-    <string name="log_event_backup_pull">下载备份</string>
+    <string name="log_event_backup_pull">恢复远端备份</string>
+    <string name="log_event_backup_prune">清理旧备份</string>
     <string name="log_event_backup_delete">删除备份</string>
     <string name="backup_restore">备份与恢复</string>
     <string name="backup_restore_summary">通过本地文件或 WebDAV 备份和恢复模块数据</string>

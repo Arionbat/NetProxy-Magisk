@@ -5,7 +5,8 @@
     <string name="log_event_backup_export">Export backup</string>
     <string name="log_event_backup_import">Import backup</string>
     <string name="log_event_backup_push">Upload backup</string>
-    <string name="log_event_backup_pull">Download backup</string>
+    <string name="log_event_backup_pull">Restore remote backup</string>
+    <string name="log_event_backup_prune">Prune old backups</string>
     <string name="log_event_backup_delete">Delete backup</string>
     <string name="backup_restore">Backup &amp; restore</string>
     <string name="backup_restore_summary">Save or restore module data locally or via WebDAV</string>

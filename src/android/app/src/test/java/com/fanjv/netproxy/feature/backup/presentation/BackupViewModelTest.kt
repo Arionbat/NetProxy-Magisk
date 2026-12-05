@@ -7,6 +7,7 @@ import com.fanjv.netproxy.core.api.ModuleHttpResponse
 import com.fanjv.netproxy.core.api.TestApiTransport
 import com.fanjv.netproxy.core.api.apiSuccess
 import com.fanjv.netproxy.feature.backup.data.BackupRepository
+import com.fanjv.netproxy.feature.backup.data.LocalBackupArchive
 import com.fanjv.netproxy.feature.backup.model.BackupSection
 import com.fanjv.netproxy.feature.backup.model.MAX_BACKUP_UPLOAD_BYTES
 import com.fanjv.netproxy.feature.backup.model.RemoteSnapshot
@@ -217,6 +218,33 @@ class BackupViewModelTest {
         assertEquals(BackupNotice.EmptyArchive, vm.state.value.notice)
         assertNull(vm.state.value.restorePreview)
         assertFalse(vm.state.value.isBusy)
+    }
+
+    @Test fun localArchivePreviewPassesBytesAndDisplayNameFromTheReader() = runBlocking {
+        val archive = LocalBackupArchive(zip, "archive-from-picker.zip")
+        val vm = model(this, object : TestApiTransport() {
+            override suspend fun respond(request: ApiTestRequest) = unexpected(request)
+
+            override suspend fun respondUpload(request: ApiTestUploadRequest): ModuleHttpResponse {
+                assertEquals("/backup/preview", request.path)
+                assertArrayEquals(archive.bytes, request.body)
+                return preview()
+            }
+        })
+        val releaseArchive = CompletableDeferred<Unit>()
+        vm.previewLocalArchive {
+            releaseArchive.await()
+            archive
+        }
+        try {
+            assertEquals(BackupOperation.PREVIEWING, vm.state.value.activeOperation)
+        } finally {
+            releaseArchive.complete(Unit)
+        }
+        val state = vm.await { it.restorePreview != null && !it.isBusy }
+        val source = state.restorePreview?.source as RestoreSource.Local
+        assertArrayEquals(zip, source.bytes)
+        assertEquals("archive-from-picker.zip", source.displayName)
     }
 
     @Test fun localAndRemotePreviewRestoreOnlyTheSelectedAvailableSections() = runBlocking {

@@ -45,12 +45,14 @@ import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun WebDavConfigDialog(state: BackupUiState, viewModel: BackupViewModel, onClose: () -> Unit) {
+internal fun WebDavConfigDialog(show: Boolean, state: BackupUiState, viewModel: BackupViewModel, onClose: () -> Unit) {
     val busy = state.isBusy
     val draft = state.draft
-    var inlineNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val openedNoticeId = remember(show) { state.noticeId }
+    var inlineNotice by remember(show) { mutableStateOf<Pair<String, Boolean>?>(null) }
     val resolved = resolveBackupNotice(state.notice)
-    LaunchedEffect(state.noticeId) {
+    LaunchedEffect(show, state.noticeId) {
+        if (!show || state.noticeId <= openedNoticeId) return@LaunchedEffect
         when (state.notice) {
             null -> Unit
             BackupNotice.ConfigSaved -> onClose()
@@ -68,7 +70,7 @@ internal fun WebDavConfigDialog(state: BackupUiState, viewModel: BackupViewModel
     }
 
     AppDialog(
-        show = true,
+        show = show,
         title = stringResource(R.string.backup_webdav_settings),
         onDismissRequest = dismiss,
         insideMargin = DpSize(0.dp, 24.dp),
@@ -169,7 +171,13 @@ private fun WebDavField(
 }
 
 @Composable
-internal fun RestorePreviewDialog(restore: RestorePreviewState, state: BackupUiState, viewModel: BackupViewModel) {
+internal fun RestorePreviewDialog(
+    show: Boolean,
+    restore: RestorePreviewState,
+    state: BackupUiState,
+    viewModel: BackupViewModel,
+    onDismissFinished: () -> Unit,
+) {
     val restoring = state.activeOperation == BackupOperation.RESTORING
     val preview = restore.preview
     val manifest = preview.manifest
@@ -179,17 +187,20 @@ internal fun RestorePreviewDialog(restore: RestorePreviewState, state: BackupUiS
         is RestoreSource.Remote -> source.name
     }
     val (message, isError) = resolveBackupNotice(state.notice)
-    var inlineError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.noticeId) {
+    val openedNoticeId = remember(show) { state.noticeId }
+    var inlineError by remember(show) { mutableStateOf<String?>(null) }
+    LaunchedEffect(show, state.noticeId) {
+        if (!show || state.noticeId <= openedNoticeId) return@LaunchedEffect
         if (isError) {
             inlineError = message
             viewModel.clearNotice()
         }
     }
     AppDialog(
-        show = true,
+        show = show,
         title = stringResource(R.string.backup_restore_preview),
         onDismissRequest = viewModel::dismissRestorePreview,
+        onDismissFinished = onDismissFinished,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(
@@ -238,21 +249,30 @@ internal fun RestorePreviewDialog(restore: RestorePreviewState, state: BackupUiS
 }
 
 @Composable
-internal fun DeleteSnapshotDialog(snapshot: RemoteSnapshot, state: BackupUiState, viewModel: BackupViewModel) {
+internal fun DeleteSnapshotDialog(
+    show: Boolean,
+    snapshot: RemoteSnapshot,
+    state: BackupUiState,
+    viewModel: BackupViewModel,
+    onDismissFinished: () -> Unit,
+) {
     val deleting = state.activeOperation == BackupOperation.DELETING_SNAPSHOT
     val (message, isError) = resolveBackupNotice(state.notice)
-    var inlineError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.noticeId) {
+    val openedNoticeId = remember(show) { state.noticeId }
+    var inlineError by remember(show) { mutableStateOf<String?>(null) }
+    LaunchedEffect(show, state.noticeId) {
+        if (!show || state.noticeId <= openedNoticeId) return@LaunchedEffect
         if (isError) {
             inlineError = message
             viewModel.clearNotice()
         }
     }
     AppDialog(
-        show = true,
+        show = show,
         title = stringResource(R.string.backup_delete_title),
         summary = stringResource(R.string.backup_delete_summary, snapshot.name),
         onDismissRequest = viewModel::dismissDeleteSnapshot,
+        onDismissFinished = onDismissFinished,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             inlineError?.let { BackupDialogError(it) }

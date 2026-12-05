@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.fanjv.netproxy.core.api.ModuleApiException
 import com.fanjv.netproxy.core.ui.userMessage
 import com.fanjv.netproxy.feature.backup.data.BackupRepository
+import com.fanjv.netproxy.feature.backup.data.LocalBackupArchive
 import com.fanjv.netproxy.feature.backup.model.BackupArchiveTooLargeException
 import com.fanjv.netproxy.feature.backup.model.BackupEmptyFileException
 import com.fanjv.netproxy.feature.backup.model.BackupPreview
@@ -16,12 +17,15 @@ import com.fanjv.netproxy.feature.backup.model.WebDavProxyMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
@@ -158,16 +162,19 @@ internal class BackupViewModel(
             try {
                 saveTempFile(file)
             } finally {
-                file.delete()
+                withContext(NonCancellable + Dispatchers.IO) { file.delete() }
             }
             notify(BackupNotice.ExportSucceeded)
         }
     }
 
-    fun previewLocal(readBytes: suspend () -> ByteArray, displayName: String? = null) {
+    fun previewLocal(readBytes: suspend () -> ByteArray, displayName: String? = null) =
+        previewLocalArchive { LocalBackupArchive(readBytes(), displayName) }
+
+    fun previewLocalArchive(readArchive: suspend () -> LocalBackupArchive) {
         runOperation(BackupOperation.PREVIEWING) {
-            val bytes = readBytes()
-            setRestorePreview(RestoreSource.Local(bytes, displayName), repository.previewLocal(bytes))
+            val archive = readArchive()
+            setRestorePreview(RestoreSource.Local(archive.bytes, archive.displayName), repository.previewLocal(archive.bytes))
         }
     }
 

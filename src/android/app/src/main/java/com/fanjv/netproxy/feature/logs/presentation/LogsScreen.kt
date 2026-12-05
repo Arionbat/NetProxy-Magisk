@@ -519,6 +519,7 @@ private fun nativeEventLabel(event: String): String =
         "backup.import" -> stringResource(R.string.log_event_backup_import)
         "backup.push" -> stringResource(R.string.log_event_backup_push)
         "backup.pull" -> stringResource(R.string.log_event_backup_pull)
+        "backup.prune" -> stringResource(R.string.log_event_backup_prune)
         "backup.delete" -> stringResource(R.string.log_event_backup_delete)
         "module.boot" -> stringResource(R.string.log_event_boot)
         "module.update" -> stringResource(R.string.log_event_module_update)

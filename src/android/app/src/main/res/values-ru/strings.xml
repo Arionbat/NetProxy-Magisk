@@ -5,7 +5,8 @@
     <string name="log_event_backup_export">Экспорт резервной копии</string>
     <string name="log_event_backup_import">Импорт резервной копии</string>
     <string name="log_event_backup_push">Отправка резервной копии</string>
-    <string name="log_event_backup_pull">Загрузка резервной копии</string>
+    <string name="log_event_backup_pull">Восстановление удалённой копии</string>
+    <string name="log_event_backup_prune">Очистка старых копий</string>
     <string name="log_event_backup_delete">Удаление резервной копии</string>
     <string name="backup_restore">Резервное копирование и восстановление</string>
     <string name="backup_restore_summary">Резервные копии данных модуля в файлах и на WebDAV</string>

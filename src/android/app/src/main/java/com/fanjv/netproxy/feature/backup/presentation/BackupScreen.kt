@@ -1,6 +1,5 @@
 package com.fanjv.netproxy.feature.backup.presentation
 
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -17,10 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,11 +54,10 @@ import com.fanjv.netproxy.core.ui.formatBytes
 import com.fanjv.netproxy.feature.backup.data.BackupFileStore
 import com.fanjv.netproxy.feature.backup.model.BackupSection
 import com.fanjv.netproxy.feature.backup.model.PublicWebDavConfig
+import com.fanjv.netproxy.feature.backup.model.RemoteSnapshot
 import com.fanjv.netproxy.feature.backup.model.WebDavDraft
 import com.fanjv.netproxy.feature.backup.model.WebDavValidationError
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -79,6 +79,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 @Composable
 internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netProxyViewModel()) {
@@ -91,8 +92,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
     val backdrop = rememberBlurBackdrop()
     val barColor = if (backdrop == null) MiuixTheme.colorScheme.surface else Color.Transparent
     var showWebDavDialog by rememberSaveable { mutableStateOf(false) }
-    var readingDisplayName by remember { mutableStateOf(false) }
-    val enabled = !state.isBusy && !readingDisplayName
+    val enabled = !state.isBusy
     val refreshing = !enabled || state.loadingConfig || state.loadingSnapshots
     val pickerError = stringResource(R.string.backup_picker_failed)
 
@@ -100,25 +100,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
         if (uri != null) viewModel.exportLocal { fileStore.copyTempFileToUri(it, uri) }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            readingDisplayName = true
-            scope.launch {
-                try {
-                    val displayName = withContext(Dispatchers.IO) {
-                        runCatching {
-                            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                                ?.use { cursor ->
-                                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                                    if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
-                                }
-                        }.getOrNull()
-                    }
-                    viewModel.previewLocal(readBytes = { fileStore.readZip(uri) }, displayName = displayName)
-                } finally {
-                    readingDisplayName = false
-                }
-            }
-        }
+        if (uri != null) viewModel.previewLocalArchive { fileStore.readArchive(uri) }
     }
 
     LaunchedEffect(Unit) { viewModel.loadInitial() }
@@ -221,7 +203,7 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
                                     title = stringResource(R.string.backup_import_local),
                                     summary = stringResource(R.string.backup_import_local_summary),
                                     enabled = enabled,
-                                    inProgress = readingDisplayName || state.activeOperation == BackupOperation.PREVIEWING,
+                                    inProgress = state.activeOperation == BackupOperation.PREVIEWING,
                                     onClick = {
                                         runCatching {
                                             importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
@@ -237,11 +219,25 @@ internal fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = netPr
         }
     }
 
-    when {
-        showWebDavDialog -> WebDavConfigDialog(state, viewModel) { showWebDavDialog = false }
-        else -> {
-            state.restorePreview?.let { RestorePreviewDialog(it, state, viewModel) }
-            state.deleteCandidate?.let { DeleteSnapshotDialog(it, state, viewModel) }
+    WebDavConfigDialog(show = showWebDavDialog, state = state, viewModel = viewModel) { showWebDavDialog = false }
+
+    // 业务状态清空后仍需保留弹窗内容，直到退场动画结束。
+    var retainedRestore by remember { mutableStateOf<RestorePreviewState?>(null) }
+    var retainedDelete by remember { mutableStateOf<RemoteSnapshot?>(null) }
+    val latestRestore by rememberUpdatedState(state.restorePreview)
+    val latestDelete by rememberUpdatedState(state.deleteCandidate)
+    SideEffect {
+        state.restorePreview?.let { retainedRestore = it }
+        state.deleteCandidate?.let { retainedDelete = it }
+    }
+    (state.restorePreview ?: retainedRestore)?.let { restore ->
+        RestorePreviewDialog(show = state.restorePreview != null, restore = restore, state = state, viewModel = viewModel) {
+            if (latestRestore == null) retainedRestore = null
+        }
+    }
+    (state.deleteCandidate ?: retainedDelete)?.let { snapshot ->
+        DeleteSnapshotDialog(show = state.deleteCandidate != null, snapshot = snapshot, state = state, viewModel = viewModel) {
+            if (latestDelete == null) retainedDelete = null
         }
     }
 }
@@ -293,8 +289,11 @@ private fun LazyListScope.backupWebDavSection(
     )
     if (!state.config.configured) return
     val error = state.snapshotsError
-    if (error != null || state.snapshots.isEmpty()) {
+    val hasSnapshots = state.snapshots.isNotEmpty()
+    if (!hasSnapshots) {
         groupedCardSection("backup_snapshots", { stringResource(R.string.backup_section_snapshots) }, emptyList())
+    }
+    if (error != null || !hasSnapshots) {
         item("backup_snapshots_status") {
             AppContentCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -309,7 +308,8 @@ private fun LazyListScope.backupWebDavSection(
                 }
             }
         }
-    } else {
+    }
+    if (hasSnapshots) {
         groupedCardSection(
             keyPrefix = "backup_snapshots",
             title = { stringResource(R.string.backup_section_snapshots) },
@@ -376,7 +376,8 @@ internal fun BackupSupportingText(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun backupDate(value: String): String {
-    val locale = LocalConfiguration.current.locales[0]
+    val locales = LocalConfiguration.current.locales
+    val locale = if (locales.isEmpty) Locale.getDefault() else locales[0]
     return runCatching {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(locale).withZone(ZoneId.systemDefault()).format(Instant.parse(value))
